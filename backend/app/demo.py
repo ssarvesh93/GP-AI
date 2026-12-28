@@ -1,4 +1,5 @@
 """Fictional demo data. Every person here is invented. Built through the real API, so it follows every rule."""
+import logging
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
@@ -32,6 +33,7 @@ def _accounts() -> str:
 
 def seed() -> None:
     from .main import app
+    logging.getLogger("httpx2").setLevel(logging.WARNING)  # one line per request is noise here
     clinic_id = _accounts()
     api = TestClient(app, headers={"X-GPAI": "1"})
 

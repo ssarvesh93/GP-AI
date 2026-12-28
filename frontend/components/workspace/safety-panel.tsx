@@ -35,15 +35,16 @@ function Item({ alert, w }: { alert: Alert; w: StepProps["w"] }) {
 
 export function SafetyPanel({ ws, w }: Pick<StepProps, "ws" | "w">) {
   const active = ws.alerts.filter((a) => a.status === "active");
+  const answered = ws.alerts.some((a) => a.status === "acknowledged");
   const past = ws.alerts.filter((a) => a.status !== "active");
   return (
     <section className="stack" aria-label="Safety checks">
       <div className="sr" aria-live="assertive">{active.filter((a) => a.severity === "critical").map((a) => `Critical alert: ${a.title}. ${a.trigger}`).join(" ")}</div>
       {active.length > 0 && <ul className="stack">{active.map((a) => <Item key={a.id} alert={a} w={w} />)}</ul>}
       <div className="sheet stack">
-        <div><h2>Safety checks</h2><p className="small">{active.length === 0 ? "No rule is triggered by what is recorded. This does not rule out a serious problem." : "These rules run on every save, with or without AI."}</p></div>
+        <div><h2>Safety checks</h2><p className="small">{active.length === 0 && answered ? "You have responded to every alert. The findings that raised them are still recorded." : active.length === 0 ? "No rule is triggered by what is recorded. This does not rule out a serious problem." : "These rules run on every save, with or without AI."}</p></div>
         {ws.encounter.status === "draft" && ws.missing.length > 0 && <div><h3>Not recorded yet</h3><p className="small">{ws.missing.join(", ")}</p></div>}
-        {past.length > 0 && <details><summary className="small"><strong>Earlier alerts ({past.length})</strong></summary><ul className="stack" style={{ marginTop: 10 }}>{past.map((a) => <Item key={a.id} alert={a} w={w} />)}</ul></details>}
+        {past.length > 0 && <details><summary className="small"><strong>{answered ? "Alerts you responded to" : "Earlier alerts"} ({past.length})</strong></summary><ul className="stack" style={{ marginTop: 10 }}>{past.map((a) => <Item key={a.id} alert={a} w={w} />)}</ul></details>}
         <p className="muted small">Thresholds are for demonstration and are not clinically validated.</p>
       </div>
     </section>

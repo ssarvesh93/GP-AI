@@ -100,7 +100,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const doctor = me.roles.includes("doctor"), admin = me.roles.includes("admin") || me.roles.includes("technical");
   const items = [
     ...(doctor ? [["/", "Today", LayoutDashboard], ["/patients", "Patients", Users]] as const : []),
-    ...(admin ? [["/admin", "Administration", ShieldCheck]] as const : []),
+    ...(admin ? [["/admin", "Admin", ShieldCheck]] as const : []),
     ["/settings", "Account", Settings] as const,
   ];
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href) || (href === "/patients" && path.startsWith("/encounters")));

@@ -133,7 +133,7 @@ select.input { color: var(--text); }
 
 /* shell */
 .app { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100dvh; }
-.nav { background: var(--paper); border-right: 1px solid var(--rule); padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100dvh; }
+.nav { background: var(--paper); border-right: 1px solid var(--rule); padding: 18px 12px 46px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100dvh; }
 .brand { font-weight: 800; font-size: 1.3rem; color: var(--pen); text-decoration: none; padding: 4px 10px; letter-spacing: -0.02em; }
 .nav .clinic { padding: 0 10px 16px; color: var(--muted); font-size: 0.875rem; line-height: 1.35; }
 .nav a.item, .nav button.item { display: flex; gap: 11px; align-items: center; padding: 10px; min-height: 44px; border-radius: var(--radius); color: var(--text); text-decoration: none; font-weight: 600; border: 0; background: none; cursor: pointer; text-align: left; }
@@ -183,10 +183,10 @@ th, td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--rule); vertical
 .steps button.done .n { background: var(--pen); border-color: var(--pen); color: #fff; }
 .consult { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
 .consult > aside { position: sticky; top: 140px; max-height: calc(100dvh - 160px); overflow-y: auto; }
-.vitals { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.vitals { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(150px, 45%), 1fr)); }
 .vital .input { font-size: 1.35rem; font-weight: 650; min-height: 52px; font-variant-numeric: tabular-nums; }
 .note-text { white-space: pre-wrap; color: var(--pen-dark); }
-.ask { position: fixed; inset: 0; z-index: 80; background: var(--paper); display: grid; grid-template-rows: auto 1fr auto; padding: max(16px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); overflow-y: auto; }
+.ask { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: var(--text); z-index: 80; background: var(--paper); display: grid; grid-template-rows: auto 1fr auto; padding: max(16px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); overflow-y: auto; }
 .ask .body { display: grid; align-content: center; gap: 24px; width: min(100%, 640px); margin: 0 auto; }
 .ask .question { font-size: clamp(1.5rem, 5vw, 2.2rem); line-height: 1.25; font-weight: 700; text-wrap: balance; }
 .ask .btn { min-height: 54px; font-size: 1.05rem; }
@@ -203,7 +203,9 @@ img.preview { height: auto; max-height: 70dvh; object-fit: contain; }
 
 @media (max-width: 1080px) {
   .consult { grid-template-columns: minmax(0, 1fr); }
-  .consult > aside { position: static; order: -1; max-height: none; }
+  /* Active alerts come first; the summary moves below the form. */
+  .consult > aside, .consult > aside > section { display: contents; }
+  .consult > aside ul:has(> .alert):not(.sheet ul) { order: -1; }
   .columns { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 860px) {

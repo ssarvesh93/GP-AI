@@ -23,7 +23,10 @@ def medicine_line(o) -> str:
 def soap(patient, age, enc, vitals, questions, conditions, allergies, medications, labs, orders, suggestions) -> dict[str, str]:
     who = f"{int(age)}-year-old {SEX.get(patient.sex, 'patient')}" if age is not None else "Patient, age not recorded"
     duration = f" for {enc.duration_value} {enc.duration_unit}" if enc.duration_value is not None else " (duration not recorded)"
-    subj = [f"{who} presenting with {enc.complaint.strip() or 'no complaint recorded'}{duration}.",
+    complaint = enc.complaint.strip() or "no complaint recorded"
+    if complaint[1:2].islower():  # keep abbreviations such as "UTI" as written
+        complaint = complaint[0].lower() + complaint[1:]
+    subj = [f"{who} presenting with {complaint}{duration}.",
             enc.history.strip() or "History: not recorded."]
     answered = [q for q in questions if q.status == "authorized" and q.answer_status != "unanswered"]
     if confirmed := [q for q in answered if q.verified]:

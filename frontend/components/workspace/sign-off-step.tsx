@@ -27,7 +27,7 @@ function NoteEditor({ kind, note, w, locked, onDirty }: { kind: Kind; note: Note
       {Object.entries(labels).map(([k, label]) => locked ? <div key={k}><h3>{label}</h3><p className="note-text">{content[k] || "Not recorded"}</p></div>
         : <TextArea key={k} label={label} value={content[k] ?? ""} maxLength={20000} onValue={(v) => setContent({ ...content, [k]: v })} />)}
       {!locked && <div className="row">
-        {(note.status !== "approved" || dirty) && <Button kind="primary" icon={<Check size={17} aria-hidden />} busy={busy === "approve"} onClick={() => go("approve", async () => { if (dirty) await save(); await w.act(`/notes/${kind}/approve`, { method: "POST" }); }, `${title} approved.`)}>Approve {title.replace("P", "p")}</Button>}
+        {(note.status !== "approved" || dirty) && <Button kind="primary" icon={<Check size={17} aria-hidden />} busy={busy === "approve"} onClick={() => go("approve", async () => { if (dirty) await save(); await w.act(`/notes/${kind}/approve`, { method: "POST" }); }, `${title} approved.`)}>Approve {kind === "soap" ? title : "patient instructions"}</Button>}
         {dirty && <Button busy={busy === "save"} onClick={() => go("save", save, "Saved.")}>Save without approving</Button>}
       </div>}
     </section>
