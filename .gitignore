@@ -1,0 +1,20 @@
+# secrets and local data
+.env
+.env.local
+backend/storage/
+backend/*.db
+backend/*.db-*
+backend/backups/
+# python
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+# node
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+# os
+.DS_Store
+Thumbs.db

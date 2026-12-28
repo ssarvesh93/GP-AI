@@ -1,0 +1,69 @@
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+
+from .config import get_settings
+from .db import engine
+from .messaging import Scheduler
+from .routers import admin, auth, encounters, labs, patients
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("gpai")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    scheduler = Scheduler()
+    scheduler.start()
+    yield
+    scheduler.stop()
+
+
+cfg = get_settings()
+app = FastAPI(title="GP-AI API", version="1.0.0", lifespan=lifespan, docs_url=None if cfg.is_production else "/docs",
+              redoc_url=None, openapi_url=None if cfg.is_production else "/openapi.json")
+
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    # Browsers cannot add this header from another site without permission, which blocks forged requests.
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-gpai") != "1":
+        return JSONResponse({"detail": "Request blocked."}, 403)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(_: Request, exc: RequestValidationError):
+    # Name the field but never echo the submitted value, which may be clinical.
+    first = exc.errors()[0]
+    where = [str(p) for p in first["loc"] if p not in ("body", "query")]
+    message = first["msg"].removeprefix("Value error, ")
+    if first["type"] == "string_pattern_mismatch":
+        message = "Check the format."
+    prefix = f"{where[-1].replace('_', ' ').capitalize()}: " if where and first["type"] != "value_error" else ""
+    return JSONResponse({"detail": prefix + message, "field": where[-1] if where else None}, 422)
+
+
+@app.exception_handler(Exception)
+async def unexpected(request: Request, exc: Exception):
+    log.error("%s %s failed: %s", request.method, request.scope.get("route") and request.scope["route"].path, type(exc).__name__)
+    return JSONResponse({"detail": "Something went wrong and your change was not saved. Please try again."}, 500)
+
+
+for r in (auth, patients, encounters, labs, admin):
+    app.include_router(r.router, prefix="/api")
+
+
+@app.get("/api/health", tags=["system"])
+def health():
+    with engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+    return {"status": "ok"}
