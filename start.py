@@ -83,7 +83,10 @@ def end(process: subprocess.Popen):
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
         else:
             os.killpg(process.pid, signal.SIGTERM)
-            process.wait(10)
+            try:
+                process.wait(10)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
 
 
 def main():
@@ -111,7 +114,9 @@ def main():
     group = {} if WINDOWS else {"start_new_session": True}
     api = subprocess.Popen([PY, "-m", "uvicorn", "app.main:app", "--port", "8000", "--log-level", "warning"], cwd=BACKEND, **group)
     web = subprocess.Popen([node, "node_modules/next/dist/bin/next", "dev", "-H", host, "-p", "3000"], cwd=FRONTEND, env=env, **group)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    closing = [getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]  # SIGHUP: the terminal was closed
+    for s in closing:
+        signal.signal(s, lambda *_: sys.exit(0))
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         for _ in range(120):
@@ -136,6 +141,8 @@ def main():
     except KeyboardInterrupt:
         print("\nStopping GP-AI.")
     finally:
+        for s in (signal.SIGINT, *closing):
+            signal.signal(s, signal.SIG_IGN)  # a second Ctrl+C must not leave a server running
         end(web)
         end(api)
 

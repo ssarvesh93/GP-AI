@@ -25,14 +25,17 @@ export function PatientQuestions({ ws, w }: { ws: Workspace; w: StepProps["w"] }
   // A modal dialog makes the record behind it unreachable, including by keyboard.
   useEffect(() => {
     const d = dialog.current!;
-    if (!d.open) d.showModal();
+    const show = () => { if (!d.open) d.showModal(); };
+    // Browsers close a dialog on a second Escape or a back gesture, so open it again. Only the stop button ends this mode.
+    d.addEventListener("close", show);
+    show();
     document.body.style.overflow = "hidden";
-    return () => { d.close(); document.body.style.overflow = ""; };
+    return () => { d.removeEventListener("close", show); d.close(); document.body.style.overflow = ""; };
   }, []);
   const save = (answer_status: string, answer = "") => go("save", () => w.act(`/questions/${q.id}`, { method: "PATCH", body: { answer_status, answer, answered_by: "patient" } }));
   const stop = () => go("stop", () => w.act("/question-mode", { body: { on: false } }));
   return (
-    <dialog ref={dialog} className="ask" aria-label="Questions for the patient" onCancel={(e) => e.preventDefault()}>
+    <dialog ref={dialog} className="ask" aria-label="Questions for the patient" onCancel={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Escape") e.preventDefault(); }}>
       <div className="row between"><span className="muted">{q ? `Question ${total.current - waiting.length + 1} of ${total.current}` : "Finished"}</span><Button small icon={<Square size={14} aria-hidden />} busy={busy === "stop"} onClick={stop}>Stop and return to doctor</Button></div>
       <div className="body">
         {q ? <>
