@@ -1,0 +1,107 @@
+export type Status = "draft" | "under_review" | "finalized";
+export type Severity = "critical" | "important" | "info";
+export type Channel = "sms" | "email" | "whatsapp";
+
+export interface Me {
+  user: { id: string; name: string; email: string; mfa_enabled: boolean };
+  roles: string[];
+  registration: { number: string; verified: boolean };
+  clinic: { id: string; name: string; timezone: string; address: string; phone: string; privacy_notice_version: string };
+  subscription_status: string;
+  mfa_setup_required: boolean;
+  environment: string;
+  ai_provider: string;
+  messaging_mode: string;
+  idle_minutes: number;
+}
+
+export interface PatientSummary {
+  id: string; local_id: string; name: string; age: number | null; sex: string; phone: string; abha_status: string;
+}
+
+export interface Patient extends PatientSummary {
+  birth_date: string | null; age_years: number | null; age_estimated: boolean; email: string | null; address: string | null;
+  abha_id: string | null; family_history: string; social_history: string;
+  allergy_status: "unknown" | "none_known" | "recorded";
+  contact_permissions: Partial<Record<Channel, boolean>>; preferred_channel: Channel | "none"; created_at: string;
+}
+
+interface Entry { id: string; source: string; verification: string; status: string; created_at: string; updated_at: string; original: Record<string, unknown> | null }
+export interface Condition extends Entry { name: string; onset: string; notes: string }
+export interface Allergy extends Entry { substance: string; reaction: string; severity: string }
+export interface Medication extends Entry {
+  drug: string; strength: string; dose: string; route: string; frequency: string; started_on: string | null; ended_on: string | null;
+}
+
+export interface Encounter {
+  id: string; patient_id: string; doctor_id: string; doctor_name: string; status: Status; revision: number;
+  complaint: string; duration_value: number | null; duration_unit: string; history: string; examination: string; assessment: string;
+  plan: string; investigations_ordered: string; follow_up_date: string | null; follow_up_note: string; question_mode: boolean;
+  amendment_reason: string; created_at: string; updated_at: string; finalized_at: string | null; finalized_by_name: string;
+}
+
+export type VitalKey = "systolic" | "diastolic" | "pulse" | "temperature" | "resp_rate" | "spo2" | "weight";
+export interface Vital { value: number; unit: string; measured_at: string; source: string; verification: string }
+
+export interface Alert {
+  id: string; rule_id: string; rule_version: string; rule_status: string; severity: Severity; title: string; trigger: string;
+  action: string; status: "active" | "acknowledged" | "no_longer_triggered"; disposition: string;
+  acknowledged_by_name: string; acknowledged_at: string | null; created_at: string;
+}
+
+export type AnswerStatus = "unanswered" | "answered" | "negative" | "unknown" | "declined";
+export interface Question {
+  id: string; text: string; original_text: string; reason: string; origin: "ai" | "doctor"; status: "proposed" | "authorized" | "rejected";
+  answer_status: AnswerStatus; answer: string; answered_by: string; verified: boolean;
+}
+
+export type SuggestionState = "pending" | "accepted" | "modified" | "rejected" | "incorrect";
+export interface Suggestion {
+  id: string; kind: "differential" | "red_flag" | "investigation" | "management"; action: SuggestionState; modified_text: string; note: string;
+  content: {
+    condition?: string; rationale?: string; supporting?: string[]; against?: string[]; missing?: string[];
+    evidence_strength?: "stronger" | "partial" | "limited"; text?: string; reason?: string; evidence_refs: string[];
+  };
+}
+export interface Evidence { ref: string; title: string; publisher: string; version: string; content: string; approved: boolean; review_overdue: boolean }
+export interface Reasoning {
+  id: string; provider: string; model: string; at: string; outdated: boolean; last_attempt_failed: boolean; suggestions: Suggestion[];
+  output: {
+    problem_representation: string; sufficient_information: boolean; missing_information: string[]; uncertainty: string; limitations: string;
+    evidence: Evidence[];
+  };
+}
+
+export interface LabResult {
+  id: string; document_id: string; analyte: string; analyte_key: string; value_text: string; value: number | null; unit: string;
+  ref_low: number | null; ref_high: number | null; flag: "low" | "high" | "within" | "no_range"; report_date: string | null;
+  certainty: "clear" | "uncertain" | "manual"; source_line: string; status: "proposed" | "confirmed" | "rejected";
+  original: { value_text: string; unit: string } | null;
+}
+export interface ReportFile {
+  id: string; filename: string; mime: string; extraction: string; extraction_note: string; report_date: string | null; created_at: string;
+  encounter_id: string | null; labs?: LabResult[];
+}
+
+export interface OrderFields { drug: string; strength: string; dose: string; route: string; frequency: string; duration: string; instructions: string }
+export interface Order extends OrderFields { id: string }
+export interface Finding {
+  check: string; status: "warning" | "no_match" | "not_checked" | "advisory"; severity: Severity; title: string; detail: string; drugs: string[];
+}
+export interface MedicationCheck {
+  id: string; source: string; source_version: string; findings: Finding[]; reviewed_at: string | null; decision_note: string; outdated: boolean; created_at: string;
+}
+
+export interface Note {
+  id: string; version: number; content: Record<string, string>; status: "draft" | "approved"; edited: boolean; approved_at: string | null;
+  approved_by_name: string; outdated: boolean;
+}
+export interface Message { id: string; channel: Channel; body: string; send_at: string; status: string; error: string; sent_at: string | null; attempts: number }
+
+export interface Workspace {
+  encounter: Encounter; patient: Patient; allergies: Allergy[]; medications: Medication[]; conditions: Condition[];
+  vitals: Partial<Record<VitalKey, Vital>>; missing: string[]; alerts: Alert[]; questions: Question[];
+  ai: Partial<Record<"history" | "reasoning", { status: string; error: string; provider: string; model: string; at: string }>>;
+  reasoning: Reasoning | null; documents: ReportFile[]; labs: LabResult[]; orders: Order[]; medication_check: MedicationCheck | null;
+  notes: Partial<Record<"soap" | "instructions", Note>>; messages: Message[]; blockers: string[]; note_blockers: string[];
+}

@@ -1,14 +1,14 @@
 # Checkpoints
 
-Work is saved to GitHub in small, tested steps. Each checkpoint has a tag, so any session can stop and the next one can carry on from the last line marked done.
+Work is saved to GitHub in small, tested steps. Each checkpoint has its own branch, so any session can stop and the next one can carry on from the last line marked done.
 
-| Tag | What it contains | State |
+| Branch | What it contains | State |
 | --- | --- | --- |
-| `checkpoint-1-backend` | Backend for milestones 1 to 6 with its tests | Done |
-| `checkpoint-2-frontend` | Doctor interface, milestone 7 | Next |
-| `checkpoint-3-release` | Browser walkthrough and run guide, milestone 8 | Not started |
+| `checkpoint/1-backend` | Backend for milestones 1 to 6 with its tests | Done |
+| `checkpoint/2-frontend` | Doctor interface, milestone 7 | Next |
+| `checkpoint/3-release` | Browser walkthrough and run guide, milestone 8 | Not started |
 
-To return to a checkpoint: `git checkout checkpoint-1-backend`. To come back: `git checkout main`.
+To return to a checkpoint: `git checkout checkpoint/1-backend`. To come back: `git checkout main`.
 
 ## Picking up the work later
 
