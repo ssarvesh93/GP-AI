@@ -1,5 +1,9 @@
 # What changed
 
+## 1.2.3
+
+- `py start.py --invite "Dr Rao" "Dr Khan"` shares the app with a private link for each person. Use it when Cloudflare's email check does not let your doctors in.
+
 ## 1.2.2
 
 - When Cloudflare asks a doctor for the email code again, the app says so and continues afterwards without losing typed text. Before, it said that GP-AI was not available.

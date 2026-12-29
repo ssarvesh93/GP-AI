@@ -67,6 +67,16 @@ On a Mac or Linux, use `python3`. For several people, put a space between the ad
 - Cloudflare asks for a new code after four hours at most, sometimes sooner. The app then shows "Confirm your email again". What they typed stays on the screen. They should open the link in Chrome, Edge or Safari itself, not inside WhatsApp or Gmail.
 - This is for testing with invented patients. It is not a way to run a clinic.
 
+### If the email check does not let your doctors in
+
+Some visitors see the page but the app stays closed, because Cloudflare's email check refuses its requests. Stop the app and share it with private links instead:
+
+```
+py start.py --invite "Dr Rao" "Dr Khan"
+```
+
+The window prints one link for each name. Send each person their own link privately, and send all of it, including the part after `#`. No code is needed. Whoever has a link can open the app, so ask them not to pass it on. All links stop working when you stop the app.
+
 ## Listening to a consultation
 
 1. Open a patient, start a consultation, and choose **Turn on the microphone**. Confirm that the patient agreed, then start.

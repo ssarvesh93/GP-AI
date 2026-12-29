@@ -4,7 +4,9 @@
   python start.py --no-demo   first run without demo data
   python start.py --lan       also open the app to phones and tablets on the same Wi-Fi
   python start.py --share doctor@example.com
-                              let this person, and nobody else, open the app over the internet
+                              let this person, and nobody else, open the app over the internet. Cloudflare checks the email address
+  python start.py --invite "Dr Rao" "Dr Khan"
+                              open the app over the internet with a private link for each person, without Cloudflare's email check
   python start.py --update    get the newest version, then start. Records are copied before the database changes
   python start.py --undo-update
                               go back to the version before, keeping the records
@@ -24,6 +26,7 @@ import sys
 import tarfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import venv
 import webbrowser
@@ -213,7 +216,8 @@ def note_sign_in(line: str):
 
 
 def open_tunnel(emails: list[str], group: dict) -> tuple[subprocess.Popen, str]:
-    """Starts the tunnel and returns its address. Cloudflare admits only these emails, after a code sent to them."""
+    """Starts the tunnel and returns its address. Cloudflare admits only these emails, after a code sent to them.
+    With no emails, everything is let through and frontend/proxy.ts asks for the key of a private link."""
     program = tunnel_program()
     config = ROOT / ".tools" / "tunnel.yml"
     config.write_text("# Left empty on purpose, so that other Cloudflare settings on this computer are not used.\n")
@@ -241,6 +245,19 @@ def open_tunnel(emails: list[str], group: dict) -> tuple[subprocess.Popen, str]:
     return process, address[0]
 
 
+def closed_to_strangers(address: str) -> bool:
+    """Asks for a page and for data the way a visitor without a private link would. Both must be refused."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for path in ("/login", "/api/health"):
+        try:
+            opener.open(urllib.request.Request("http://127.0.0.1:3000" + path, headers={"Host": address.removeprefix("https://")}), timeout=30).close()
+            return False
+        except urllib.error.HTTPError as e:
+            if e.code != 403:
+                return False
+    return True
+
+
 def end(process: subprocess.Popen):
     if process.poll() is None:
         if WINDOWS:
@@ -259,14 +276,15 @@ def main():
     p.add_argument("--lan", action="store_true")
     p.add_argument("--no-browser", action="store_true")
     p.add_argument("--share", nargs="+", metavar="EMAIL")
+    p.add_argument("--invite", nargs="+", metavar="NAME")
     p.add_argument("--update", action="store_true")
     p.add_argument("--undo-update", action="store_true")
     args = p.parse_args()
     emails = [e.strip().lower() for text in args.share or [] for e in text.split(",") if e.strip()]
     if args.share and not (emails and all(re.fullmatch(r"[^@\s*,]+@[a-z0-9-]+(\.[a-z0-9-]+)+", e) for e in emails)):
         stop("After --share, type the full email address of each person who may open the app, for example: --share doctor@example.com")
-    if args.share and args.lan:
-        stop("Use --share or --lan, not both.")
+    if sum(map(bool, (args.share, args.invite, args.lan))) > 1:
+        stop("Use only one of --share, --invite and --lan.")
     if sys.version_info < (3, 11):
         stop("GP-AI needs Python 3.11 or newer: https://www.python.org/downloads/")
     node = shutil.which("node")
@@ -289,7 +307,13 @@ def main():
         env["DEV_ORIGINS"] = address
     group = {} if WINDOWS else {"start_new_session": True}
     tunnel, api_env, mode = None, dict(os.environ), "dev"
-    if args.share:
+    invites = {name.strip(): secrets.token_urlsafe(32) for name in args.invite or [] if name.strip()}
+    if args.invite and not invites:
+        stop('After --invite, type a name for each person, for example: --invite "Dr Rao" "Dr Khan"')
+    env.pop("GPAI_INVITES", None)
+    if invites:
+        env["GPAI_INVITES"] = ",".join(invites.values())
+    if args.share or invites:
         print("Preparing the shared version. This takes about a minute.")
         run(node, "node_modules/next/dist/bin/next", "build", cwd=FRONTEND)
         tunnel, address = open_tunnel(emails, group)
@@ -310,6 +334,9 @@ def main():
             except OSError:
                 time.sleep(0.5)
                 continue
+            if invites and not closed_to_strangers(address):
+                print("\nThe app would be open to strangers, so it was not shared. Please report this.")
+                return  # the lines under `finally` close everything
             print("\nGP-AI is ready: http://localhost:3000")
             remember(git("rev-parse", "HEAD"), schema())
             if args.lan:
@@ -324,6 +351,12 @@ Send this to {", ".join(emails)}:
 
 Nobody with a different email address can get in. Keep this computer awake, online and this window open.
 The link stops when you stop the app, and it is different each time.""")
+            if invites:
+                print("\nSend each person their own link, privately. Whoever has a link can open the app, so ask them not to pass it on.\n")
+                for name, key in invites.items():
+                    print(f"  {name}:\n  {address}/invite#{key}\n")
+                print("They then choose \"Register as a doctor\". Use invented patients only.\n"
+                      "Keep this computer awake, online and this window open. All links stop when you stop the app, and new ones are made each time.")
             print("Press Ctrl+C here to stop it.\n")
             if not args.no_browser:
                 webbrowser.open("http://localhost:3000")

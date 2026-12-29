@@ -22,7 +22,7 @@ const config: NextConfig = {
   },
   // Other devices on your network, for example DEV_ORIGINS=192.168.1.20
   allowedDevOrigins: process.env.DEV_ORIGINS?.split(",").filter(Boolean),
-  experimental: { agentUpgrade: false, proxyTimeout: 180_000 }, // AI answers can take longer than the 30-second default
+  experimental: { agentUpgrade: false, proxyTimeout: 180_000, proxyClientMaxBodySize: "64mb" }, // AI answers can take longer than the 30-second default
   poweredByHeader: false,
   agentRules: false,
   devIndicators: false, // it covers the navigation on phones
