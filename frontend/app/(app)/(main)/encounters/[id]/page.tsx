@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { IncidentButton } from "@/components/incident-button";
 import { HistorySummaryButton } from "@/components/history-summary";
 import { LabReview } from "@/components/lab-review";
+import { CreditNotice } from "@/components/session";
 import { Button, Loading, Notice, Spinner, StatusTag } from "@/components/ui";
 import { AssessmentStep } from "@/components/workspace/assessment-step";
 import { ExamStep } from "@/components/workspace/exam-step";
@@ -78,6 +79,7 @@ export default function Consultation() {
       <div className="page" style={{ marginTop: 20 }}>
         {w.state === "conflict" && <Notice tone="red" role="alert"><p><strong>Your latest typing is not saved.</strong> {w.error}</p><div className="row" style={{ marginTop: 8 }}><Button small onClick={() => w.resolveConflict(true)}>Keep my text and save it</Button><Button small onClick={() => w.resolveConflict(false)}>Discard my unsaved text</Button></div></Notice>}
         {ws.encounter.status === "under_review" && step !== "signoff" && <Notice>This consultation is in review, so these fields are locked. <button className="btn quiet small" onClick={() => go("signoff")}>Go to sign off</button></Notice>}
+        <CreditNotice />
         <ListeningPanel listen={listen} w={w} ws={ws} locked={locked} />
         <div className="consult">
           <div className="stack loose" role="tabpanel" id="step" aria-labelledby={`tab-${step}`}>

@@ -100,7 +100,7 @@ def test_nothing_is_lost_when_the_speech_service_fails(doc, visit, heard):
     heard.status = 402
     r, out = record(doc, e, sound())
     assert out["recordings"][0]["parts"][0] | {"status": "failed"} == out["recordings"][0]["parts"][0]
-    assert "no remaining credit" in out["recordings"][0]["parts"][0]["error"]
+    assert "credit is used up" in out["recordings"][0]["parts"][0]["error"]
     heard.status = 200
     out = doc("POST", f"/recordings/{r}/transcribe")
     assert out["recordings"][0]["parts"][0]["text"] == "Fever for three days"
@@ -235,3 +235,44 @@ def test_speech_errors_are_safe_to_show(monkeypatch):
     monkeypatch.setattr(httpx, "post", down)
     with pytest.raises(speech.SpeechError, match="could not be reached"):
         speech.transcribe(sound())
+
+
+def test_everyone_is_told_when_the_credit_is_used_up_and_when_it_is_back(doc, other, visit, heard):
+    flag = lambda api: api.http.get("/api/auth/me").headers.get("x-ai-credit")  # noqa: E731
+    _, e = visit()
+    assert flag(doc) is None
+    heard.status = 402
+    r, out = record(doc, e, sound())
+    assert flag(doc) == "all" and flag(other) == "all" and out["recordings"][0]["seconds"] == 1
+    w = doc("POST", f"/encounters/{e}/questions/suggest")
+    assert "credit is used up" in w["ai"]["history"]["error"]
+    heard.status = 200
+    out = doc("POST", f"/recordings/{r}/transcribe")  # credit was added
+    assert out["recordings"][0]["parts"][0]["status"] == "done" and flag(doc) is None
+
+
+@pytest.mark.parametrize("status,code,out", [(402, "insufficient_quota_error", True), (429, "seat_budget_exhausted_error", True),
+                                             (429, "rate_limit_exceeded_error", False), (500, "internal_server_error", False)])
+def test_only_an_empty_balance_counts_as_no_credit(monkeypatch, status, code, out):
+    from app import credit
+    monkeypatch.setattr(get_settings(), "ai_provider", "anthropic")  # Claude for text, Sarvam for speech
+    monkeypatch.setattr(get_settings(), "sarvam_api_key", "k")
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(status, json={"error": {"code": code, "message": "x"}}))
+    with pytest.raises(speech.SpeechError):
+        speech.transcribe(sound())
+    assert credit.unavailable() == ("speech" if out else "")
+
+
+def test_claude_spend_limit_counts_as_no_credit(doc, visit, monkeypatch):
+    import anthropic
+    import httpx2
+    from app import credit
+    monkeypatch.setattr(get_settings(), "ai_provider", "anthropic")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "k")
+    body = {"type": "error", "error": {"type": "billing_error", "message": "x"}}
+    real = anthropic.Anthropic
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: real(**kw, http_client=httpx2.Client(
+        transport=httpx2.MockTransport(lambda request: httpx2.Response(402, json=body)))))
+    _, e = visit()
+    assert "credit is used up" in doc("POST", f"/encounters/{e}/questions/suggest")["ai"]["history"]["error"]
+    assert credit.unavailable() == "text"

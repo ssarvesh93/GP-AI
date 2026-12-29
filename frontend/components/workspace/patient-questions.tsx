@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import type { Workspace } from "@/lib/types";
 import type { ListeningApi } from "@/lib/use-listening";
+import { useMe } from "../session";
 import { Button, Notice } from "../ui";
 import type { StepProps } from "./shared";
 
@@ -39,7 +40,9 @@ export function PatientQuestions({ ws, w, listen }: { ws: Workspace; w: StepProp
   const player = useRef<HTMLAudioElement | null>(null);
   const cache = useRef(new Map<string, Promise<Spoken>>());
   const q = waiting[0];
-  const speech = listen.data && !listen.data.speech_off ? listen.data : null;
+  // Without credit, the question is read by the device in English instead. The patient is not told about credit.
+  const { creditOut } = useMe();
+  const speech = listen.data && !listen.data.speech_off && creditOut !== "all" && creditOut !== "speech" ? listen.data : null;
   const [language, setLanguage] = useState(() => {
     const heard = listen.data?.recordings.flatMap((r) => r.parts).findLast((p) => p.language && !p.typed)?.language ?? "";
     return listen.data && heard in listen.data.languages ? heard : "en-IN";

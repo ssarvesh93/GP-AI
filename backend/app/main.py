@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from . import credit
 from .config import get_settings
 from .db import engine
 from .messaging import Scheduler
@@ -37,6 +38,8 @@ async def protect(request: Request, call_next):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
+    if off := credit.unavailable():
+        response.headers["X-AI-Credit"] = off
     return response
 
 

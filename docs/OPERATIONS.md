@@ -63,6 +63,7 @@ Set `DATABASE_URL` in `backend/.env` and run `python -m app.manage migrate`. Bac
 | Port 3000 or 8000 is already in use | Close the other GP-AI window, then start again. |
 | `py` or `python3` is not found | Reinstall Python. On Windows, tick "Add python.exe to PATH". |
 | An AI review did not finish | Check the key and `AI_PROVIDER` in `backend/.env`, then restart. The rest of the consultation keeps working. |
+| "AI features cannot be used now" | The credit is used up. Add credit at https://dashboard.sarvam.ai under Settings, Billing. No restart is needed. The message goes away the next time an AI feature works. |
 | The microphone is blocked | Allow it from the icon beside the web address. Open the app at `http://localhost:3000`, not at the network address. |
 | "Not been turned into text" | The sound is safe. Check the key, the credit in your Sarvam account and the internet, then choose Turn it into text. |
 | The internet address could not be opened | Check the internet connection. Some office or college networks block Cloudflare tunnels, so try a phone hotspot. |

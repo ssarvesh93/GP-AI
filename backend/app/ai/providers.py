@@ -4,6 +4,7 @@ from typing import Protocol
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from .. import credit
 from ..config import get_settings
 from .builtin import BuiltinProvider
 from .prompts import SYSTEM, user_prompt
@@ -51,12 +52,14 @@ class SarvamProvider:
             break
         if r.status_code in (401, 403):
             raise ProviderError("The AI service rejected the API key.")
-        if r.status_code == 402:
-            raise ProviderError("The AI account has no remaining credit.")
+        if credit.sarvam_refused(r):
+            credit.report("sarvam", True)
+            raise ProviderError(credit.MESSAGE)
         if r.status_code == 429:
             raise ProviderError("The AI service is busy. Try again shortly.")
         if r.status_code != 200:
             raise ProviderError(f"The AI service returned an error ({r.status_code}).")
+        credit.report("sarvam", False)
         try:
             choice = r.json()["choices"][0]
             if choice.get("finish_reason") == "length":
@@ -90,6 +93,9 @@ class AnthropicProvider:
                 output_format=schema, metadata={"user_id": request_id})
         except sdk.AuthenticationError:
             raise ProviderError("The AI service rejected the API key.") from None
+        except (sdk.PaymentRequiredError, sdk.EnforcedSpendLimitReachedError, sdk.ContractSpendLimitReachedError):
+            credit.report("anthropic", True)
+            raise ProviderError(credit.MESSAGE) from None
         except sdk.RateLimitError:
             raise ProviderError("The AI service is busy. Try again shortly.") from None
         except sdk.APITimeoutError:
@@ -100,6 +106,7 @@ class AnthropicProvider:
             raise ProviderError(f"The AI service returned an error ({e.status_code}).") from None
         except ValueError:  # includes pydantic.ValidationError and JSON errors
             raise ProviderError("The AI response did not match the required format, so it was discarded.") from None
+        credit.report("anthropic", False)
         if r.stop_reason == "refusal":
             raise ProviderError("The AI service declined this request.")
         if r.stop_reason != "end_turn" or r.parsed_output is None:

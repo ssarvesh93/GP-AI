@@ -82,6 +82,10 @@ Speech needs a Sarvam key:
 
 Both lines are needed. Without them the recording is still saved, you can type what was said, and saved sound can be turned into text later.
 
+### When the Sarvam credit runs out
+
+Every doctor sees a notice that AI features cannot be used because the credit is used up. Recording, notes and safety checks keep working. Add credit at https://dashboard.sarvam.ai under Settings, Billing. AI features then work again on the next use, without a restart, and recordings made meanwhile can be turned into text.
+
 ## API keys
 
 The app runs without any key. Add these when you want the real service. Put them in `backend/.env`, never in code, GitHub or chat, then restart.

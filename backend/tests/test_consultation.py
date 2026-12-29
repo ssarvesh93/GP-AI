@@ -115,7 +115,7 @@ def test_external_provider_gets_no_identifiers(doc, visit, monkeypatch):
 
 @pytest.mark.parametrize("status,content,expected", [
     (200, "not json", "did not match"), (200, '{"questions": [], "extra": 1}', "did not match"), (401, "", "rejected the API key"),
-    (402, "", "no remaining credit"), (429, "", "busy"), (500, "", "returned an error")])
+    (402, "", "credit is used up"), (429, "", "busy"), (500, "", "returned an error")])
 def test_bad_ai_output_is_a_safe_error(doc, visit, monkeypatch, status, content, expected):
     _sarvam(monkeypatch, status, content)
     _, e = visit()

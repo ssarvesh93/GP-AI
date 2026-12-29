@@ -7,6 +7,7 @@ import base64
 
 import httpx
 
+from . import credit
 from .config import get_settings
 
 BASE = "https://api.sarvam.ai"
@@ -47,9 +48,13 @@ def _post(path: str, **kw) -> dict:
         if r.status_code not in (429, 500, 502, 503):
             break
     known = {401: "The speech service rejected the API key.", 403: "The speech service rejected the API key.",
-             402: "The Sarvam account has no remaining credit.", 429: "The speech service is busy. Try again shortly."}
+             429: "The speech service is busy. Try again shortly."}
+    if credit.sarvam_refused(r):
+        credit.report("sarvam", True)
+        raise SpeechError(credit.MESSAGE)
     if r.status_code != 200:
         raise SpeechError(known.get(r.status_code, f"The speech service returned an error ({r.status_code})."))
+    credit.report("sarvam", False)
     try:
         return r.json()
     except ValueError:

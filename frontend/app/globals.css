@@ -144,6 +144,7 @@ select.input { color: var(--text); }
 .main { padding: 26px clamp(14px, 3vw, 36px) 60px; min-width: 0; }
 .page { max-width: 1180px; margin: 0 auto; display: grid; gap: 20px; }
 .page > * { min-width: 0; }
+.page.credit:not(:empty) { margin-bottom: 20px; }
 .page.narrow { max-width: 780px; }
 .demo-bar { background: var(--text); color: #fff; text-align: center; padding: 5px 14px; font-size: 0.875rem; }
 .columns { display: grid; gap: 20px; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; }

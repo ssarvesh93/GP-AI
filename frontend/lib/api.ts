@@ -7,6 +7,15 @@ export class ApiError extends Error {
 /** Fired when the session has ended, so the app can ask for the password without losing unsaved text. */
 export const SESSION_ENDED = "gpai:session-ended";
 
+/** The server names what cannot be used while the AI credit is used up. An empty string means that everything works. */
+export type CreditOut = "" | "all" | "text" | "speech";
+let creditOut: CreditOut = "";
+const watchers = new Set<() => void>();
+export const credit = {
+  now: () => creditOut,
+  watch: (f: () => void) => { watchers.add(f); return () => { watchers.delete(f); }; },
+};
+
 export async function api<T = unknown>(path: string, options: { method?: string; body?: unknown; file?: File; quiet?: boolean } = {}): Promise<T> {
   const { body, file, quiet } = options;
   const headers: Record<string, string> = { "X-GPAI": "1" };
@@ -24,6 +33,9 @@ export async function api<T = unknown>(path: string, options: { method?: string;
   } catch {
     throw new ApiError(0, "Cannot reach GP-AI. Check that the backend is running, then try again.");
   }
+  const out = (res.headers.get("x-ai-credit") ?? "") as CreditOut;
+  // An answer that is not JSON comes from the web server itself, which knows nothing about credit.
+  if (out !== creditOut && res.headers.get("content-type")?.includes("json")) { creditOut = out; watchers.forEach((f) => f()); }
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
   if (!res.ok) {
     if (res.status === 401 && !quiet) window.dispatchEvent(new Event(SESSION_ENDED));

@@ -2,15 +2,23 @@
 import { LogOut, LayoutDashboard, Settings, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
-import { api, errorText, SESSION_ENDED } from "@/lib/api";
+import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { api, credit, type CreditOut, errorText, SESSION_ENDED } from "@/lib/api";
 import { setTimeZone } from "@/lib/format";
 import { STILL_HERE } from "@/lib/use-listening";
 import type { Me } from "@/lib/types";
 import { Button, Loading, Notice, TextField } from "./ui";
 
-const MeContext = createContext<{ me: Me; reload: () => Promise<void> } | null>(null);
+const MeContext = createContext<{ me: Me; reload: () => Promise<void>; creditOut: CreditOut } | null>(null);
 export const useMe = () => useContext(MeContext)!;
+
+const STOPPED = { all: "Suggestions, speech to text, spoken questions and summaries do", text: "Suggestions and summaries do", speech: "Speech to text and spoken questions do" };
+/** Tells every doctor, on every page, why the AI features have stopped. */
+export function CreditNotice() {
+  const { creditOut } = useMe();
+  if (!creditOut) return null;
+  return <Notice tone="amber" role="status"><strong>AI features cannot be used now, because the AI credit (tokens) is used up.</strong> {STOPPED[creditOut]} not work until the person who runs GP-AI adds credit. You can still record, type notes and finish consultations, and the safety checks still run.</Notice>;
+}
 
 /** Covers the screen when the session ends or the desk is left idle. Unsaved text stays in place underneath. */
 function Lock({ me, onUnlock }: { me: Me; onUnlock: () => void }) {
@@ -48,6 +56,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState("");
   const [locked, setLocked] = useState(false);
+  const creditOut = useSyncExternalStore(credit.watch, credit.now, () => "" as const);
   const router = useRouter();
   const path = usePathname();
 
@@ -87,7 +96,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   if (error) return <main className="entry"><div className="sheet stack"><h1>GP-AI is not available</h1><p>{error}</p><Button kind="primary" onClick={reload}>Try again</Button></div></main>;
   if (!me || mustSetUp) return <Loading />;
   return (
-    <MeContext value={{ me, reload }}>
+    <MeContext value={{ me, reload, creditOut }}>
       <div inert={locked}>{children}</div>
       {locked && <Lock me={me} onUnlock={() => { setLocked(false); reload(); }} />}
     </MeContext>
@@ -123,6 +132,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <button className="item" onClick={signOut}><LogOut size={20} aria-hidden />Sign out</button>
         </nav>
         <main className="main" id="main" tabIndex={-1}>
+          {!path.startsWith("/encounters/") && <div className="page credit"><CreditNotice /></div>}
           {me.subscription_status !== "active" && <div className="page" style={{ marginBottom: 20 }}><Notice tone="amber">This clinic’s subscription is suspended. You can read records, finish open consultations and export data, but not start new ones.</Notice></div>}
           {children}
         </main>

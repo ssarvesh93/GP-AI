@@ -6,6 +6,7 @@ import { dateTime, time } from "@/lib/format";
 import { micProblem } from "@/lib/recorder";
 import type { ConversationSummary, Recording, Workspace } from "@/lib/types";
 import type { ListeningApi } from "@/lib/use-listening";
+import { useMe } from "../session";
 import { Button, Checkbox, Confirmed, Dialog, Notice, SelectField, Spinner, Suggested, TextArea, TextField, Unverified, useToast } from "../ui";
 import { type StepProps, useAction } from "./shared";
 
@@ -24,13 +25,14 @@ function Meter({ level }: { level: number }) {
 }
 
 function StartDialog({ listen, onClose }: { listen: ListeningApi; onClose: () => void }) {
+  const { creditOut } = useMe();
   const [agreed, setAgreed] = useState(false);
   const [language, setLanguage] = useState("unknown");
   const d = listen.data!;
   const problem = micProblem();
   return <Dialog title="Turn on the microphone" onClose={onClose}>
     <p>GP-AI will record this consultation, save the recording in the patient’s record, and suggest things to ask while you talk.</p>
-    {d.speech_off ? <Notice tone="amber">The recording will be saved, but not turned into text yet. {d.speech_off}</Notice> : <p className="small">The sound is sent to Sarvam AI, which turns it into English text. It can include names that are spoken aloud.</p>}
+    {d.speech_off || creditOut === "all" || creditOut === "speech" ? <Notice tone="amber">The recording will be saved, but not turned into text yet. {d.speech_off || "The AI credit is used up. The recording can be turned into text after credit is added."}</Notice> : <p className="small">The sound is sent to Sarvam AI, which turns it into English text. It can include names that are spoken aloud.</p>}
     {problem ? <Notice tone="amber" role="alert">{problem}</Notice> : <form className="stack" onSubmit={(e) => { e.preventDefault(); listen.start(language); onClose(); }}>
       <SelectField label="Language spoken" hint="Choose the language if you know it. It is more accurate and costs a little less." value={language} onValue={setLanguage} options={[["unknown", "Find out by listening"], ...Object.entries({ ...d.languages, ...d.listen_only_languages })]} />
       <Checkbox checked={agreed} onChange={setAgreed}>I told the patient that this will be recorded and used by software, and the patient agreed.</Checkbox>
@@ -78,7 +80,9 @@ function RecordingItem({ rec, listen, locked, live }: { rec: Recording; listen: 
   const [reason, setReason] = useState("");
   if (rec.status === "deleted") return <li className="muted small">Recording from {dateTime(rec.created_at)} was deleted. Reason: {rec.deleted_reason}</li>;
   const left = rec.parts.filter((p) => p.status === "waiting" || p.status === "failed");
-  const problem = left.find((p) => p.status === "failed")?.error;
+  const { creditOut } = useMe();
+  // The notice at the top of the page already says why, so this only says what to do.
+  const problem = creditOut === "all" || creditOut === "speech" ? "Choose Turn it into text after AI credit is added." : left.find((p) => p.status === "failed")?.error;
   return <li className="stack">
     <div className="row between"><strong>{dateTime(rec.created_at)}, length {clock(rec.seconds)}</strong>{!live && <div className="row">{rec.has_audio && <Audio rec={rec} />}<Button small kind="quiet" icon={<Trash2 size={15} aria-hidden />} onClick={() => setDeleting(true)}>Delete</Button></div>}</div>
     {!live && rec.status === "recording" && <Notice tone="amber"><p>This recording was not stopped properly, or another window is still recording. Everything up to then is saved.</p><Button small busy={busy === "stop"} onClick={() => go("stop", () => listen.call(`/recordings/${rec.id}/stop`, { method: "POST" }))}>Close this recording</Button></Notice>}
@@ -126,6 +130,7 @@ function Summary({ s, listen, w, ws, locked }: Props & { s: ConversationSummary 
 export function ListeningPanel(props: Props) {
   const { listen, locked } = props;
   const { data, mic } = listen;
+  const { creditOut } = useMe();
   const { busy, go } = useAction();
   const [asking, setAsking] = useState(false);
   const [show, setShow] = useState(false);
@@ -139,8 +144,8 @@ export function ListeningPanel(props: Props) {
   return <section className="sheet stack listening" aria-label="Conversation">
     <div className="row between">
       <div><h2>{mic === "on" ? "Listening to the conversation" : "Conversation"}</h2>
-        <p className="muted small" role="status">{mic === "on" ? (listen.thinking ? "Thinking about what was said" : data.speech_off ? "Recording and saving" : "Recording, saving and turning speech into text")
-          : mic === "starting" ? "Opening the microphone" : mic === "saving" ? "Saving the last part of the recording" : kept.length ? "The recording is saved with this visit." : "Turn on the microphone and GP-AI listens, then suggests what to ask."}</p></div>
+        <p className="muted small" role="status">{mic === "on" ? (listen.thinking ? "Thinking about what was said" : data.speech_off || creditOut === "all" || creditOut === "speech" ? "Recording and saving, without turning speech into text" : "Recording, saving and turning speech into text")
+          : mic === "starting" ? "Opening the microphone" : mic === "saving" ? "Saving the last part of the recording" : kept.length ? `The recording is saved with this visit.${!locked && !data.speech_off && kept.some((r) => r.parts.some((p) => p.status === "waiting" || p.status === "failed")) ? " Some of it is not text yet. Open Recording and full text to change that." : ""}` : "Turn on the microphone and GP-AI listens, then suggests what to ask."}</p></div>
       <div className="row">
         {!show && !!s?.warning_signs.length && <Unverified>{s.warning_signs.length === 1 ? "1 warning sign" : `${s.warning_signs.length} warning signs`} mentioned</Unverified>}
         {(mic === "on" || s) && <Button icon={<Lightbulb size={17} aria-hidden />} aria-expanded={show} onClick={() => setShow(!show)}>{show ? "Hide suggestions" : `Show suggestions${count ? ` (${count})` : ""}`}</Button>}

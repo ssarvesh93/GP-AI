@@ -11,6 +11,7 @@ os.environ.update(DATABASE_URL=os.environ.get("TEST_DATABASE_URL") or f"sqlite:/
 import pytest
 from fastapi.testclient import TestClient
 
+from app import credit
 from app.db import SessionLocal, set_clinic
 from app.main import app
 from app.manage import add_clinic, migrate
@@ -85,3 +86,10 @@ def visit(doc):
         doc("PATCH", f"/encounters/{e}", {"revision": 1, "complaint": complaint, "duration_value": days, "duration_unit": "days", "history": history})
         return p["id"], e
     return make
+
+
+@pytest.fixture(autouse=True)
+def fresh_credit():
+    credit._used_up.clear()
+    yield
+    credit._used_up.clear()
