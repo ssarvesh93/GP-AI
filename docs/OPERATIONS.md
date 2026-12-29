@@ -24,6 +24,35 @@ python -m app.manage verify-doctor --email doctor@example.com
 
 `OPEN_REGISTRATION=false` closes the public registration page.
 
+## Updates and patches
+
+Each update is one command, run while no doctor is in a consultation. The app is away for a minute or two.
+
+1. Tell the doctors: `python -m app.manage notice "GP-AI restarts at 9 pm for a few minutes."` Every open screen shows it within a minute.
+2. Stop the app, then start it with `py start.py --update`, plus `--share ...` if you use it. On a Mac or Linux, use `python3`.
+3. Remove the notice: `python -m app.manage notice`
+
+What happens to the doctors' work:
+
+- The database is copied to `backend/backups/` before it changes, then checked. If anything goes wrong, the copy is put back and the app says so. The ten newest automatic copies are kept.
+- Text typed while the app is away stays on the doctor's screen and is saved when the app is back. The same is true for sound that was not sent yet, as long as the window stays open.
+- After an update, open screens show "GP-AI was updated" with a Refresh button. They never reload by themselves. With `--share` the web address changes, so send the new link.
+
+If a new version misbehaves:
+
+- `py start.py --undo-update` goes back to the version that ran before. Records are copied first and kept. Only information that the older version has no place for is removed, and it stays in the copy.
+- To switch off one feature without changing the version, put it in `backend/.env` and restart. For example `FEATURES_OFF=mismatch_check`. The names are `listening`, `spoken_values`, `report_reading`, `mismatch_check` and `area_monitor`. Several are separated by commas. Records, notes and safety rules cannot be switched off.
+
+For whoever writes a patch: raise `backend/app/version.py`, describe it in `CHANGELOG.md`, and run the tests. A database change goes into a new file in `backend/migrations/versions/`. It may add tables and columns but not remove or rebuild any, and a test checks this. That keeps updates quick and makes them possible to undo.
+
+## Alert limits
+
+Doctors change them on the Limits page. A change applies to the whole clinic, needs a reason, and is kept in the activity record. Each limit has a lowest and highest allowed value, so that an alert cannot be switched off by accident. Open consultations are checked again at once. Finished ones do not change.
+
+## Values heard in the conversation
+
+A value is saved only when the words name the measurement and give a possible number. Questions, targets, earlier readings and other people's readings are left out. The sentence is kept with the value, encrypted. Speech recognition can still mishear a number, so look at values marked Heard before you sign off. `FEATURES_OFF=spoken_values` stops this.
+
 ## Recordings
 
 - Sound is stored encrypted in `backend/storage/`, about 155 MB for each hour, and is included in backups.
@@ -67,6 +96,7 @@ Set `DATABASE_URL` in `backend/.env` and run `python -m app.manage migrate`. Bac
 | The microphone is blocked | Allow it from the icon beside the web address. Open the app at `http://localhost:3000`, not at the network address. |
 | "Not been turned into text" | The sound is safe. Check the key, the credit in your Sarvam account and the internet, then choose Turn it into text. |
 | The internet address could not be opened | Check the internet connection. Some office or college networks block Cloudflare tunnels, so try a phone hotspot. |
+| "AI could not read this report" | The original is kept. Choose Read with AI to try again, or enter the values yourself. |
 | Forgotten password | An administrator opens Admin, People, Reset password and shares the link. |
 
 ## Before real patients
@@ -83,4 +113,4 @@ This version is a working first release, not a cleared clinical product. Complet
 
 ## Not included yet
 
-Telling speakers apart in a recording, scanned report reading (OCR), ABDM connection, SMS and WhatsApp delivery, online payment, and screens in languages other than English. These belong to later versions in the requirements document.
+Telling speakers apart in a recording, the shared epidemic dashboard by region and disease, ABDM connection, SMS and WhatsApp delivery, online payment, and screens in languages other than English. These belong to later versions in the requirements document.

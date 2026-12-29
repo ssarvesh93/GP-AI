@@ -95,7 +95,7 @@ export default function PatientProfile() {
 
       {tab === "details" && <div className="columns">
         <section className="sheet"><header><h2>Details</h2></header><dl className="lines">
-          {([["Date of birth", p.birth_date ? day(p.birth_date) : "Not recorded"], ["Phone", p.phone], ["Email", p.email], ["Address", p.address],
+          {([["Date of birth", p.birth_date ? day(p.birth_date) : "Not recorded"], ["Phone", p.phone], ["Email", p.email], ["Address", p.address], ["Area", [p.locality, p.city, p.district, p.state, p.pin_code].filter(Boolean).join(", ")],
             ["ABHA", p.abha_id ? <>{p.abha_id} <Unverified>Not verified</Unverified></> : ""], ["Family history", p.family_history], ["Social history", p.social_history],
             ["Preferred contact", p.preferred_channel === "none" ? "No preference" : CHANNELS[p.preferred_channel]]] as [string, ReactNode][])
             .map(([k, v]) => <div key={k}><dt className="muted small">{k}</dt><dd className="pre">{v || "Not recorded"}</dd></div>)}

@@ -1,0 +1,5 @@
+# Proposes security and other updates of the libraries once a month. The tests run on each proposal.
+version: 2
+updates:
+  - {package-ecosystem: pip, directory: /backend, schedule: {interval: monthly}, groups: {all: {patterns: ["*"]}}}
+  - {package-ecosystem: npm, directory: /frontend, schedule: {interval: monthly}, groups: {all: {patterns: ["*"]}}}

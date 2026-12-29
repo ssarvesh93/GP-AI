@@ -3,9 +3,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button, Checkbox, Loading, Notice, TextField } from "@/components/ui";
+import { StateField } from "@/components/place";
 import { api, ApiError, errorText } from "@/lib/api";
 
-const BLANK = { name: "", email: "", phone: "", password: "", qualification: "", specialty: "", council: "", registration_no: "", clinic_name: "", clinic_address: "" };
+const BLANK = { name: "", email: "", phone: "", password: "", qualification: "", specialty: "", council: "", registration_no: "", clinic_name: "", clinic_address: "", clinic_city: "", clinic_district: "", clinic_state: "" };
 
 export default function Register() {
   const router = useRouter();
@@ -48,6 +49,9 @@ export default function Register() {
             <fieldset className="group"><legend>Clinic</legend><div className="grid2">
               <TextField label="Clinic name" autoComplete="organization" required maxLength={200} {...field("clinic_name")} />
               <TextField label="Clinic address (optional)" autoComplete="street-address" maxLength={500} {...field("clinic_address")} />
+              <TextField label="Town or city (optional)" maxLength={80} {...field("clinic_city")} />
+              <TextField label="District (optional)" maxLength={80} {...field("clinic_district")} />
+              <StateField label="State (optional)" value={f.clinic_state} onValue={(v) => setF({ ...f, clinic_state: v })} />
             </div></fieldset>
             <fieldset className="group"><legend>Password</legend><div className="grid2">
               <TextField label="Password" hint="At least 12 characters. A few unrelated words work well." type="password" autoComplete="new-password" required minLength={12} {...field("password")} />

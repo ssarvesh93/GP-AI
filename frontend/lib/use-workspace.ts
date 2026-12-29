@@ -36,7 +36,17 @@ export function useWorkspace(id: string) {
     if (!wsRef.current || Object.keys(sent).length === 0) return;
     setState("saving");
     try {
-      const next = await api<Workspace>(`/encounters/${id}`, { method: "PATCH", body: { ...sent, revision: wsRef.current.encounter.revision } });
+      let next: Workspace;
+      for (let attempt = 1; ; attempt++) {
+        const base = wsRef.current;
+        try { next = await api<Workspace>(`/encounters/${id}`, { method: "PATCH", body: { ...sent, revision: base.encounter.revision } }); break; } catch (e) {
+          if (!(e instanceof ApiError) || e.status !== 409 || attempt > 3) throw e;
+          // Something else was saved meanwhile, such as a spoken value. The typing is only in doubt if one of these same fields changed.
+          const now = await api<Workspace>(`/encounters/${id}`);
+          if (now.encounter.status !== "draft" || (Object.keys(sent) as (keyof Draft)[]).some((k) => now.encounter[k] !== base.encounter[k])) throw e;
+          accept(now);
+        }
+      }
       const left = { ...draftRef.current };
       for (const k of Object.keys(sent) as (keyof Draft)[]) if (left[k] === sent[k]) delete left[k];
       accept(next); putDraft(left); setError("");
@@ -88,6 +98,7 @@ export function useWorkspace(id: string) {
   }, [dirty]);
 
   const values = ws ? ({ ...ws.encounter, ...draft } as Encounter) : null;
-  return { ws, values, setField, act, refresh, state, error, retry: () => enqueue(saveNow).catch(() => {}), resolveConflict };
+  const revision = useCallback(() => wsRef.current?.encounter.revision ?? Infinity, []);
+  return { ws, values, revision, setField, act, refresh, state, error, retry: () => enqueue(saveNow).catch(() => {}), resolveConflict };
 }
 export type WorkspaceApi = ReturnType<typeof useWorkspace>;

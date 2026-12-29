@@ -23,7 +23,7 @@ export const CHANNELS = { sms: "SMS", email: "Email", whatsapp: "WhatsApp" } as 
 export const VITALS = {
   systolic: { label: "Systolic BP", unit: "mmHg" }, diastolic: { label: "Diastolic BP", unit: "mmHg" }, pulse: { label: "Pulse", unit: "/min" },
   temperature: { label: "Temperature", unit: "°C" }, resp_rate: { label: "Respiratory rate", unit: "/min" }, spo2: { label: "SpO₂", unit: "%" },
-  weight: { label: "Weight", unit: "kg" },
+  glucose: { label: "Blood sugar", unit: "mg/dL" }, weight: { label: "Weight", unit: "kg" },
 } as const;
 
 export const range = (low: number | null, high: number | null) =>

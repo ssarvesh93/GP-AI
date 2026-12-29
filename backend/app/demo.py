@@ -16,7 +16,8 @@ DOCTOR, ADMIN, OTHER = "doctor@demo.gpai", "admin@demo.gpai", "doctor@second.gpa
 
 def _accounts() -> str:
     with SessionLocal() as db:
-        first = add_clinic(db, "Demo Family Clinic", address="12 Example Road, Panaji, Goa", phone="+91 00000 00000")
+        first = add_clinic(db, "Demo Family Clinic", address="12 Example Road, Panaji, Goa", phone="+91 00000 00000",
+                           city="Panaji", district="North Goa", state="Goa")
         for email, name, roles in ((DOCTOR, "Dr. Asha Demo", ["doctor"]), (ADMIN, "Dr. Ravi Demo", ["admin", "doctor"])):
             u = User(email=email, name=name, password_hash=hash_password(PASSWORD))
             db.add(u)
@@ -78,7 +79,7 @@ def seed() -> None:
     soon = lambda n: (utcnow() + timedelta(days=n)).date().isoformat()  # noqa: E731
 
     # The worked example in SRS section 1: fever and cough, with vitals still to be entered.
-    ramesh = patient(name="Ramesh Naik", age_years=45, sex="male", phone="+91 90000 00001", allergy_status="recorded",
+    ramesh = patient(name="Ramesh Naik", locality="Ribandar", city="Panaji", district="North Goa", state="Goa", age_years=45, sex="male", phone="+91 90000 00001", allergy_status="recorded",
                      contact_permissions={"sms": True}, preferred_channel="sms", social_history="Drives a delivery van.")
     call("POST", f"/patients/{ramesh}/allergies", {"substance": "Penicillin", "reaction": "Rash", "severity": "moderate"})
     call("POST", f"/patients/{ramesh}/conditions", {"name": "Type 2 diabetes", "onset": "2021"})
@@ -91,7 +92,7 @@ def seed() -> None:
     visit(ramesh, {}, finish=False, complaint="Fever and cough", duration_value=5, duration_unit="days",
           history="Productive cough. Reports breathlessness on climbing stairs. No chest pain.", examination="Crackles heard at the right base.")
 
-    sunita = patient(name="Sunita Kamat", birth_date="1962-04-18", sex="female", phone="+91 90000 00002", email="sunita@example.com",
+    sunita = patient(name="Sunita Kamat", locality="Miramar", city="Panaji", district="North Goa", state="Goa", birth_date="1962-04-18", sex="female", phone="+91 90000 00002", email="sunita@example.com",
                      contact_permissions={"email": True}, preferred_channel="email", allergy_status="none_known")
     call("POST", f"/patients/{sunita}/conditions", {"name": "Hypertension", "onset": "2015"})
     for drug, strength in (("Telmisartan", "40 mg"), ("Atorvastatin", "10 mg")):
@@ -103,12 +104,12 @@ def seed() -> None:
           plan="Take medicines every day. Reduce salt. Keep a home blood pressure diary.", investigations_ordered="Creatinine, potassium",
           follow_up_date=soon(1))
 
-    imran = patient(name="Imran Shaikh", birth_date="1998-09-02", sex="male", phone="+91 90000 00003")
+    imran = patient(name="Imran Shaikh", locality="Fatorda", city="Margao", district="South Goa", state="Goa", birth_date="1998-09-02", sex="male", phone="+91 90000 00003")
     visit(imran, {"systolic": 118, "diastolic": 76, "pulse": 92, "temperature": 37.4, "resp_rate": 16, "spo2": 99}, days_ago=6,
           complaint="Loose motions", duration_value=2, duration_unit="days", history="Four loose motions a day. No blood. Drinking fluids.",
           examination="Abdomen soft. Not dehydrated.", assessment="Acute gastroenteritis, mild", plan="Oral rehydration. Light meals.",
           orders=[{"drug": "ORS sachet", "strength": "21 g", "dose": "1 sachet in 1 litre", "route": "Oral", "frequency": "Sip through the day", "duration": "2 days"}])
-    patient(name="Lakshmi Rao", age_years=71, sex="female", phone="+91 90000 00004")
+    patient(name="Lakshmi Rao", locality="Porvorim", city="Porvorim", district="North Goa", state="Goa", age_years=71, sex="female", phone="+91 90000 00004")
     api.close()
     print(f"\nDemo accounts (fictional data only). Password for all: {PASSWORD}\n  Doctor                  {DOCTOR}\n"
           f"  Administrator + doctor  {ADMIN}\n  Second clinic           {OTHER}\n")

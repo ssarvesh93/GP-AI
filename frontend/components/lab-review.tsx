@@ -1,10 +1,11 @@
 "use client";
-import { Check, FileText, Plus, Upload, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { Check, FileText, Plus, Sparkles, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "@/lib/api";
-import { day, range } from "@/lib/format";
+import { dateTime, day, range } from "@/lib/format";
 import type { LabResult, ReportFile } from "@/lib/types";
-import { Button, Confirmed, Dialog, Notice, TextField, Unverified, useToast } from "./ui";
+import { useMe } from "./session";
+import { Button, Confirmed, Dialog, Notice, Spinner, Suggested, TextField, Unverified, useToast } from "./ui";
 
 const FLAG = { high: "Above range", low: "Below range", within: "Within range", no_range: "No range on report" } as const;
 export function Flag({ flag }: { flag: LabResult["flag"] }) {
@@ -42,6 +43,20 @@ function ResultForm({ initial, onSave, onClose, title }: { initial: Draft; onSav
   );
 }
 
+/** What the AI found in the report. It is pencil until the doctor has compared it with the original. */
+function Reading({ doc, locked, busy, onReview }: { doc: ReportFile; locked?: boolean; busy: boolean; onReview: () => void }) {
+  const a = doc.analysis!, checked = !!doc.analysis_reviewed_at;
+  return <div className={`pencil-box stack tight ${checked ? "accepted" : ""}`}>
+    <div className="row between">{checked ? <Confirmed>Compared with the original</Confirmed> : <Suggested>{a.provider === "builtin" ? "Demonstration, not AI" : "Read by AI, not checked"}</Suggested>}<span className="muted small">{dateTime(a.at)}</span></div>
+    {a.summary && <p>{a.summary}</p>}
+    {a.findings.length > 0 && <ul className="dots">{a.findings.map((f, i) => <li key={i}>{f.importance === "urgent" ? <strong>Urgent: {f.text}</strong> : f.importance === "important" ? <strong>{f.text}</strong> : f.text}</li>)}</ul>}
+    {a.fits_case.length > 0 && <div><h3>With this patient’s findings</h3><ul className="dots small">{a.fits_case.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
+    {a.to_check.length > 0 && <div><h3>Check yourself</h3><ul className="dots small">{a.to_check.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
+    {a.read_as === "pictures" && !checked && <p className="small muted">AI can misread photos and scans, X-rays above all. Rely on the original and the radiologist’s report.</p>}
+    {!locked && !checked && <div><Button small busy={busy} icon={<Check size={16} aria-hidden />} onClick={onReview}>I compared this with the original</Button></div>}
+  </div>;
+}
+
 /** Upload, compare with the original, then confirm, correct or reject each value. */
 export function LabReview({ documents, labs, uploadPath, locked, run, onUploaded }: {
   documents: ReportFile[]; labs: LabResult[]; uploadPath: string; locked?: boolean;
@@ -50,7 +65,9 @@ export function LabReview({ documents, labs, uploadPath, locked, run, onUploaded
 }) {
   const input = useRef<HTMLInputElement>(null);
   const toast = useToast();
+  const { me, creditOut } = useMe();
   const [busy, setBusy] = useState("");
+  const [reading, setReading] = useState<string[]>([]);
   const [view, setView] = useState<ReportFile | null>(null);
   const [edit, setEdit] = useState<{ doc: ReportFile; result?: LabResult } | null>(null);
 
@@ -59,17 +76,42 @@ export function LabReview({ documents, labs, uploadPath, locked, run, onUploaded
     try { await run(task); } catch (e) { toast(errorText(e), true); }
     setBusy("");
   }
+  const canRead = !locked && me.features.report_reading && creditOut !== "all" && creditOut !== "text";
+  const readable = (d: ReportFile) => d.mime === "application/pdf" || me.pictures_to_ai;
+  async function read(doc: ReportFile, quiet = false) {
+    setReading((r) => [...r, doc.id]);
+    let failed = "";
+    try { await run(async () => { try { await api(`/documents/${doc.id}/read`, { method: "POST" }); } catch (e) { failed = errorText(e); } }); } catch (e) { failed ||= errorText(e); }
+    if (failed && !quiet) toast(failed, true);
+    setReading((r) => r.filter((x) => x !== doc.id));
+  }
+  // Reports added here are read as soon as they are uploaded. Older ones wait for the button.
+  const before = useRef(new Set(documents.map((d) => d.id)));
+  const readRef = useRef(read);
+  useEffect(() => { readRef.current = read; });
+  useEffect(() => {
+    for (const d of documents) if (!before.current.has(d.id)) {
+      before.current.add(d.id);
+      if (canRead && readable(d) && d.analysis_status === "none") readRef.current(d, true);
+    }
+  });
+  async function upload(files: File[]) {
+    setBusy("upload");
+    for (const file of files) try { await run(() => api(uploadPath, { file })); } catch (e) { toast(`${file.name}: ${errorText(e)}`, true); }
+    setBusy("");
+    onUploaded?.();
+  }
   const review = (r: LabResult, status: "confirmed" | "rejected", d = toDraft(r)) => api(`/lab-results/${r.id}`, { method: "PUT", body: { ...toBody(d), status } });
 
   return (
     <div className="stack">
       {!locked && <div className="row between">
-        <p className="muted small">PDF, JPG or PNG. Values are read from text PDFs. Photos and scans need typing in.</p>
+        <p className="muted small">PDF, JPG or PNG, one or more at a time. {me.features.report_reading ? "Each one is read as soon as it is added." : "Values are read from text PDFs. Photos and scans need typing in."}{canRead && me.ai_provider !== "builtin" && ` Text reports go to the AI without the patient’s name. ${me.pictures_to_ai ? "Photos and scans go as they are, with any name printed on them, so cover the name first if you do not want it sent." : "Photos and scans are not sent."}`}</p>
         <Button icon={<Upload size={17} aria-hidden />} busy={busy === "upload"} onClick={() => input.current?.click()}>Add a report</Button>
-        <input ref={input} type="file" accept="application/pdf,image/png,image/jpeg" hidden onChange={(e) => {
-          const file = e.target.files?.[0];
+        <input ref={input} type="file" accept="application/pdf,image/png,image/jpeg" hidden multiple onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
           e.target.value = "";
-          if (file) go("upload", () => api(uploadPath, { file })).then(onUploaded);
+          if (files.length) upload(files);
         }} />
       </div>}
       {documents.length === 0 && <p className="empty">No reports added yet.</p>}
@@ -80,9 +122,12 @@ export function LabReview({ documents, labs, uploadPath, locked, run, onUploaded
           <section key={doc.id} className="sheet stack">
             <div className="row between">
               <div><h3 className="row"><FileText size={18} aria-hidden />{doc.filename}</h3><p className="muted small">{doc.report_date ? `Report dated ${day(doc.report_date)}` : "Report date not found"}</p></div>
-              <div className="row"><Button small onClick={() => setView(doc)}>View original</Button>{!locked && <Button small icon={<Plus size={16} aria-hidden />} onClick={() => setEdit({ doc })}>Enter a value</Button>}</div>
+              <div className="row"><Button small onClick={() => setView(doc)}>View original</Button>{canRead && readable(doc) && !reading.includes(doc.id) && <Button small icon={<Sparkles size={15} aria-hidden />} onClick={() => read(doc)}>{doc.analysis ? "Read again" : "Read with AI"}</Button>}{!locked && <Button small icon={<Plus size={16} aria-hidden />} onClick={() => setEdit({ doc })}>Enter a value</Button>}</div>
             </div>
-            {doc.extraction_note && <Notice tone="amber">{doc.extraction_note}</Notice>}
+            {reading.includes(doc.id) && <p className="row muted" role="status"><Spinner size={16} /> AI is reading this report. This can take up to a minute.</p>}
+            {doc.analysis_error && !reading.includes(doc.id) && !creditOut && <Notice tone="amber">The AI could not read this report. {doc.analysis_error} The original is kept.</Notice>}
+            {doc.analysis && <Reading doc={doc} locked={locked} busy={busy === `c${doc.id}`} onReview={() => go(`c${doc.id}`, () => api(`/documents/${doc.id}/read/review`, { method: "POST" }))} />}
+            {doc.extraction_note && !reading.includes(doc.id) && <Notice tone="amber">{doc.extraction_note}</Notice>}
             {rows.length > 0 && <div className="table-wrap"><table className="stackable">
               <thead><tr><th>Test</th><th>Value</th><th>Report range</th><th>Compared with range</th><th>Status</th><th><span className="sr">Actions</span></th></tr></thead>
               <tbody>{rows.map((r) => (

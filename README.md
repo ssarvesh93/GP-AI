@@ -37,7 +37,15 @@ To make your own account, choose **Register as a doctor** on the sign-in page. I
 
 ### Get a newer version
 
-Stop the app, run `git pull` in the `GP-AI` folder, and start it again with the same command. Your records are kept and the database is updated for you.
+Pick a time when no doctor is in the middle of a consultation. Stop the app with `Ctrl+C`, then start it with:
+
+```
+py start.py --update
+```
+
+On a Mac or Linux, use `python3`. If you start with `--share`, add it as usual: `py start.py --update --share doctor@example.com`. If your version does not know `--update` yet, run `git pull` and start as before.
+
+Your records are kept. They are copied to `backend/backups/` before the database changes, and put back by themselves if the change fails. To return to the version before, stop the app and run `py start.py --undo-update`. [More about updates](docs/OPERATIONS.md#updates-and-patches).
 
 ### On a phone or tablet
 
@@ -65,8 +73,9 @@ On a Mac or Linux, use `python3`. For several people, put a space between the ad
 2. Talk as usual. Every few seconds the sound is saved in the patient's record and turned into English text, from English, Hindi, Marathi, Konkani and most other Indian languages.
 3. Choose **Show suggestions** when you want to read what the AI suggests. It stays hidden until then.
 4. Choose **Let the AI ask** and the app speaks that question to the patient in their language. The patient can speak or type the answer, and you confirm it.
-5. Choose **Stop recording**. A summary of the conversation is written. Correct it, then approve it.
-6. **Patient summary** shows a summary of the whole history. It is stored, and written again only when the record has changed.
+5. Say measurements aloud, such as "oxygen is 94" or "temperature is 101". They are saved under Examination by themselves, marked **Heard**, and checked by the safety rules at once. A value you typed is never replaced. You are offered the spoken one instead.
+6. Choose **Stop recording**. A summary of the conversation is written. Correct it, then approve it.
+7. **Patient summary** shows a summary of the whole history. It is stored, and written again only when the record has changed.
 
 Speech needs a Sarvam key:
 
@@ -86,6 +95,15 @@ Both lines are needed. Without them the recording is still saved, you can type w
 
 Every doctor sees a notice that AI features cannot be used because the credit is used up. Recording, notes and safety checks keep working. Add credit at https://dashboard.sarvam.ai under Settings, Billing. AI features then work again on the next use, without a restart, and recordings made meanwhile can be turned into text.
 
+## Reports, warnings and limits
+
+- **Reports.** Under Reports, add PDFs, photos or scans, one or more at a time. The AI reads each one straight away and shows its findings, the values and what you should check. Everything stays marked as unchecked until you compare it with the original. Text reports are sent without the patient's name. Photos and scans are sent as they are, including any name printed on them.
+- **Does it fit together?** Beside each consultation, GP-AI points out medicines, diagnoses, findings and reports that do not match. Fixed checks run on every change. The AI looks again a few seconds after the diagnosis, a medicine or a report changes. Nothing is changed or blocked.
+- **Limits.** Doctors can change the numbers that raise an alert for vital signs, with a reason, and put back the default at any time.
+- **Area monitor.** The Today page counts illnesses and symptoms by week and area, without names. [What is stored](docs/AREA-DATA.md).
+
+AI reading of reports and the AI match check need a key, below. Without one, values are still read from text PDFs and the fixed checks still run.
+
 ## API keys
 
 The app runs without any key. Add these when you want the real service. Put them in `backend/.env`, never in code, GitHub or chat, then restart.
@@ -98,7 +116,7 @@ The app runs without any key. Add these when you want the real service. Put them
 
 SMS and WhatsApp sending, a licensed drug database and ABHA (ABDM) need a contract or registration first, then a small connector. Until then the app says clearly that they are not connected.
 
-With a real AI key, age, sex and the clinical record are sent to that provider. The app removes the patient's name, contact details and ID numbers it recognises, but free text can still contain something identifying. While the microphone is on, the sound itself goes to Sarvam, including the patient's voice and any name spoken aloud. The Claude model used here requires 30-day data retention by the provider.
+With a real AI key, age, sex and the clinical record are sent to that provider. The app removes the patient's name, contact details and ID numbers it recognises, but free text can still contain something identifying. Photos and scans of reports are sent as pictures, so a printed name goes with them. `AI_READ_IMAGES=false` stops that. While the microphone is on, the sound itself goes to Sarvam, including the patient's voice and any name spoken aloud. The Claude model used here requires 30-day data retention by the provider.
 
 ## What is inside
 
@@ -108,6 +126,8 @@ With a real AI key, age, sex and the clinical record are sent to that provider. 
 | `backend/app/` | FastAPI service, safety rules, AI connection, database models |
 | `backend/tests/` | Automated tests |
 | `docs/OPERATIONS.md` | Backup, PostgreSQL, common problems, and what is needed before real patients |
+| `docs/AREA-DATA.md` | What the area monitor stores, and how the later epidemic dashboard can use it |
+| `CHANGELOG.md` | What changed in each version |
 | `CHECKPOINTS.md` | Saved stages of the work and how to return to one |
 
 API reference while the app is running: http://localhost:8000/docs

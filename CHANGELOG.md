@@ -1,0 +1,20 @@
+# What changed
+
+## 1.2.0
+
+- Reports, photos and scans are read by AI as soon as they are added.
+- Measurements spoken during the conversation are saved by themselves and marked as heard.
+- Doctors can change the limits that raise an alert, and put back the default.
+- Warnings when medicines, diagnosis, findings and reports do not fit together.
+- Area monitor on the Today page, and a database structure without names for the later epidemic dashboard.
+- One command to update, an automatic copy of the records before each update, and one command to go back.
+- New field for blood sugar, and for the area where a patient lives.
+
+## 1.1.0
+
+- Doctors can register, record consultations and get live suggestions, spoken questions and summaries.
+- Sharing over the internet with named people, and a notice when the AI credit is used up.
+
+## 1.0.0
+
+- First version: patients, consultations, safety checks, clinical reasoning, reports, prescriptions, notes and follow-up.

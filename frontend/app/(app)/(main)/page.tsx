@@ -3,6 +3,7 @@ import { ClipboardPlus, OctagonAlert, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { AreaMonitor } from "@/components/area-monitor";
 import { PatientSearch } from "@/components/patient-search";
 import { useMe } from "@/components/session";
 import { Loading, Notice, StatusTag } from "@/components/ui";
@@ -76,6 +77,7 @@ export default function Today() {
           </div>
         </div>
       )}
+      {data && me.features.area_monitor && <AreaMonitor />}
     </div>
   );
 }

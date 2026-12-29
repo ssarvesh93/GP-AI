@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { api, ApiError, errorText } from "@/lib/api";
 import { CHANNELS, person, today } from "@/lib/format";
 import type { Channel, Patient, PatientSummary } from "@/lib/types";
+import { StateField } from "./place";
 import { useMe } from "./session";
 import { Button, Checkbox, Notice, SelectField, TextArea, TextField } from "./ui";
 
@@ -13,7 +14,9 @@ export function PatientForm({ patient, onSaved, onCancel }: { patient?: Patient;
     name: patient?.name ?? "", birth_date: patient?.birth_date ?? "", age_years: patient?.age_years?.toString() ?? "", sex: patient?.sex ?? "unknown",
     phone: patient?.phone ?? "", email: patient?.email ?? "", address: patient?.address ?? "", abha_id: patient?.abha_id ?? "",
     allergy_status: patient?.allergy_status ?? "unknown", family_history: patient?.family_history ?? "", social_history: patient?.social_history ?? "",
-    preferred_channel: patient?.preferred_channel ?? "none",
+    preferred_channel: patient?.preferred_channel ?? "none", locality: patient?.locality ?? "", pin_code: patient?.pin_code ?? "",
+    // A new patient usually lives near the clinic. For one registered before, an empty place stays empty until someone asks.
+    city: (patient ?? me.clinic).city, district: (patient ?? me.clinic).district, state: (patient ?? me.clinic).state, country: (patient ?? me.clinic).country,
   });
   const [allowed, setAllowed] = useState<Partial<Record<Channel, boolean>>>(patient?.contact_permissions ?? {});
   const [notice, setNotice] = useState(false);
@@ -47,6 +50,13 @@ export function PatientForm({ patient, onSaved, onCancel }: { patient?: Patient;
           <TextField label="Phone" type="tel" inputMode="tel" value={f.phone} onValue={set("phone")} error={fieldError("phone")} />
           <TextField label="Email" type="email" value={f.email} onValue={set("email")} error={fieldError("email")} />
           <TextField wide label="Address" value={f.address} onValue={set("address")} />
+          <TextField label="Locality or village" maxLength={80} value={f.locality} onValue={set("locality")} error={fieldError("locality")} />
+          <TextField label="PIN code" inputMode="numeric" maxLength={10} value={f.pin_code} onValue={set("pin_code")} error={fieldError("pin_code")} />
+          <TextField label="Town or city" maxLength={80} value={f.city} onValue={set("city")} error={fieldError("city")} />
+          <TextField label="District" maxLength={80} value={f.district} onValue={set("district")} error={fieldError("district")} />
+          <StateField value={f.state} onValue={set("state")} />
+          <TextField label="Country" maxLength={80} value={f.country} onValue={set("country")} error={fieldError("country")} />
+          <p className="wide muted small">The area monitor counts illnesses by area. It uses the area, age group and sex, never the name, phone or address.</p>
           <TextField wide label="ABHA number or address (optional)" hint="Recorded as entered, not verified. Verification needs the ABDM connection, which comes in a later version." value={f.abha_id} onValue={set("abha_id")} error={fieldError("abha_id")} />
         </div>
       </section>

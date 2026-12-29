@@ -201,6 +201,16 @@ dialog.ask { border-radius: 0; }
 .ask .question { font-size: clamp(1.5rem, 5vw, 2.2rem); line-height: 1.25; font-weight: 700; text-wrap: balance; }
 .ask .btn { min-height: 54px; font-size: 1.05rem; }
 
+/* area monitor and alert limits */
+.status-bar { padding: 8px clamp(14px, 3vw, 36px); display: grid; gap: 8px; }
+.monitor-line { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.monitor-line > div { min-width: 0; }
+.bars { width: 98px; height: 30px; flex: none; }
+.wide-gap { gap: 22px 40px; }
+.limit { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 20px; }
+.limit > :first-child { flex: 1 1 280px; }
+.limit-error { color: var(--red); font-weight: 600; }
+
 /* listening */
 .meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
 .meter i { width: 3px; border-radius: 1px; background: currentColor; opacity: 0.28; }
@@ -223,7 +233,7 @@ img.preview { height: auto; max-height: 70dvh; object-fit: contain; }
 @media (max-width: 1080px) {
   .consult { grid-template-columns: minmax(0, 1fr); }
   /* Active alerts come first; the summary moves below the form. */
-  .consult > aside, .consult > aside > section { display: contents; }
+  .consult > aside, .consult > aside > section:not(.sheet) { display: contents; }
   .consult > aside ul:has(> .alert):not(.sheet ul) { order: -1; }
   .columns { grid-template-columns: minmax(0, 1fr); }
 }

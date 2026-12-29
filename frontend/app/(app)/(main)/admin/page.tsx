@@ -1,6 +1,7 @@
 "use client";
 import { Copy, Download, Plus, ShieldCheck } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
+import { StateField } from "@/components/place";
 import { useMe } from "@/components/session";
 import { Button, Checkbox, Confirmed, Dialog, Loading, Notice, SelectField, TextArea, TextField, Unverified, useToast } from "@/components/ui";
 import { useAction } from "@/components/workspace/shared";
@@ -64,7 +65,7 @@ function People() {
 
 // --- Audit ---
 interface Event { seq: number; at: string; actor: string; action: string; entity: string; outcome: string; detail: Record<string, unknown> }
-const FILTERS = [["", "Everything"], ["auth", "Sign-in"], ["patient", "Patient records"], ["encounter", "Consultations"], ["prescription", "Prescriptions"], ["safety", "Safety alerts"], ["ai", "AI requests"], ["suggestion", "Decisions on AI suggestions"], ["recording", "Recordings"], ["summary", "Summaries"], ["document", "Reports"], ["message", "Messages"], ["user", "User changes"]] as const;
+const FILTERS = [["", "Everything"], ["auth", "Sign-in"], ["patient", "Patient records"], ["encounter", "Consultations"], ["prescription", "Prescriptions"], ["safety", "Safety alerts and limits"], ["ai", "AI requests"], ["suggestion", "Decisions on AI suggestions"], ["recording", "Recordings"], ["summary", "Summaries"], ["document", "Reports"], ["message", "Messages"], ["user", "User changes"]] as const;
 function Audit() {
   const [filter, setFilter] = useState("");
   const [rows, setRows] = useState<Event[] | null>(null);
@@ -112,7 +113,7 @@ interface Rules { status: string; drug_source: { name: string; version: string }
 function SafetyRules() {
   const { data, wait } = useLoad<Rules>("/admin/rules");
   if (wait) return wait;
-  return <section className="sheet stack"><h2>Safety rules</h2><Notice tone="amber">{data!.status}. The clinical lead must approve each limit, owner and review date before real patients are seen. Rules are changed in code, so every change is reviewed and tested.</Notice>
+  return <section className="sheet stack"><h2>Safety rules</h2><Notice tone="amber">{data!.status}. The clinical lead must approve each limit, owner and review date before real patients are seen. The limits below are the ones in force now. Doctors change them on the Alert limits page, and every change is in the activity record.</Notice>
     <p className="small">Medication data: {data!.drug_source.name}, version {data!.drug_source.version}.</p>
     <div className="table-wrap"><table className="stackable"><thead><tr><th>Rule</th><th>Triggers when</th><th>Doctor is told to</th><th>Source</th></tr></thead><tbody>{data!.rules.map((r) => <tr key={r.id}><td><strong>{r.title}</strong><br /><span className="small muted">{words(r.severity)}, {r.id}, version {r.version}</span></td><td data-label="When">{r.condition}</td><td data-label="Action">{r.action}</td><td className="small muted" data-label="Source">{r.source}</td></tr>)}</tbody></table></div></section>;
 }
@@ -129,7 +130,7 @@ function Problems() {
     {closing && <Dialog title="Close this report" onClose={() => setClosing(null)}><form className="stack" onSubmit={(e) => { e.preventDefault(); go("c", async () => { await api(`/admin/incidents/${closing.id}/close`, { body: { resolution: text } }); setClosing(null); setText(""); await load(); }); }}><TextArea label="What was done" required minLength={5} value={text} onValue={setText} /><Button type="submit" kind="primary" busy={!!busy}>Close report</Button></form></Dialog>}</section>;
 }
 
-interface ClinicData { clinic: Record<"name" | "address" | "phone" | "timezone" | "hfr_id" | "privacy_notice_version", string>; subscription: { plan: string; status: string; payment_state: string; period_end: string | null } }
+interface ClinicData { clinic: Record<"name" | "city" | "district" | "state" | "country" | "address" | "phone" | "timezone" | "hfr_id" | "privacy_notice_version", string>; subscription: { plan: string; status: string; payment_state: string; period_end: string | null } }
 function ClinicSettings() {
   const { data, wait } = useLoad<ClinicData>("/admin/clinic");
   return wait ?? <ClinicForm data={data!} />;
@@ -142,7 +143,7 @@ function ClinicForm({ data }: { data: ClinicData }) {
   const [reason, setReason] = useState("");
   const field = (k: keyof typeof c, label: string, hint?: string): ReactNode => <TextField key={k} label={label} hint={hint} value={c[k]} onValue={(v) => setC({ ...c, [k]: v })} />;
   return <div className="columns">
-    <section className="sheet"><header><h2>Clinic</h2></header><form className="stack" onSubmit={(e) => { e.preventDefault(); go("c", async () => { await api("/admin/clinic", { method: "PATCH", body: c }); await reload(); }, "Saved."); }}>{field("name", "Clinic name")}{field("address", "Address")}{field("phone", "Phone", "Shown on printouts and reminders.")}{field("timezone", "Time zone")}{field("hfr_id", "Health Facility Registry ID", "Optional.")}{field("privacy_notice_version", "Privacy notice version", "Change this when you issue a new notice. Patients are then shown as needing it.")}<div><Button type="submit" kind="primary" busy={busy === "c"}>Save clinic</Button></div></form></section>
+    <section className="sheet"><header><h2>Clinic</h2></header><form className="stack" onSubmit={(e) => { e.preventDefault(); go("c", async () => { await api("/admin/clinic", { method: "PATCH", body: c }); await reload(); }, "Saved."); }}>{field("name", "Clinic name")}{field("address", "Address")}<div className="grid2">{field("city", "Town or city", "New patients start with this place.")}{field("district", "District")}<StateField value={c.state} onValue={(v) => setC({ ...c, state: v })} />{field("country", "Country")}</div>{field("phone", "Phone", "Shown on printouts and reminders.")}{field("timezone", "Time zone")}{field("hfr_id", "Health Facility Registry ID", "Optional.")}{field("privacy_notice_version", "Privacy notice version", "Change this when you issue a new notice. Patients are then shown as needing it.")}<div><Button type="submit" kind="primary" busy={busy === "c"}>Save clinic</Button></div></form></section>
     <div className="stack loose">
       <section className="sheet"><header><h2>Subscription</h2></header><form className="stack" onSubmit={(e) => { e.preventDefault(); go("s", async () => { await api("/admin/subscription", { method: "PATCH", body: { status: s.status, payment_state: s.payment_state, period_end: s.period_end || null } }); await reload(); }, "Saved."); }}>
         <p className="small">Plan: {s.plan}. Billing is kept apart from patient records. Suspending never deletes or hides them.</p>

@@ -1,5 +1,5 @@
 "use client";
-import { LogOut, LayoutDashboard, Settings, ShieldCheck, Users } from "lucide-react";
+import { LogOut, LayoutDashboard, Settings, SlidersHorizontal, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
@@ -7,6 +7,7 @@ import { api, credit, type CreditOut, errorText, SESSION_ENDED } from "@/lib/api
 import { setTimeZone } from "@/lib/format";
 import { STILL_HERE } from "@/lib/use-listening";
 import type { Me } from "@/lib/types";
+import { StatusBar } from "./status-bar";
 import { Button, Loading, Notice, TextField } from "./ui";
 
 const MeContext = createContext<{ me: Me; reload: () => Promise<void>; creditOut: CreditOut } | null>(null);
@@ -109,7 +110,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const doctor = me.roles.includes("doctor"), admin = me.roles.includes("admin") || me.roles.includes("technical");
   const items = [
-    ...(doctor ? [["/", "Today", LayoutDashboard], ["/patients", "Patients", Users]] as const : []),
+    ...(doctor ? [["/", "Today", LayoutDashboard], ["/patients", "Patients", Users], ["/limits", "Limits", SlidersHorizontal]] as const : []),
     ...(admin ? [["/admin", "Admin", ShieldCheck]] as const : []),
     ["/settings", "Account", Settings] as const,
   ];
@@ -122,6 +123,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <>
       <a className="skip" href="#main">Skip to content</a>
       {me.environment !== "production" && <div className="demo-bar">Development version. Use fictional patients only.</div>}
+      <StatusBar />
       <div className="app">
         <nav className="nav" aria-label="Main">
           <Link className="brand" href="/">GP-AI</Link>

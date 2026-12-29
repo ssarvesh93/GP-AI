@@ -2,15 +2,19 @@ export type Status = "draft" | "under_review" | "finalized";
 export type Severity = "critical" | "important" | "info";
 export type Channel = "sms" | "email" | "whatsapp";
 
+export interface Place { city: string; district: string; state: string; country: string }
+
 export interface Me {
   user: { id: string; name: string; email: string; mfa_enabled: boolean };
   roles: string[];
   registration: { number: string; verified: boolean; council: string; qualification: string; specialty: string };
-  clinic: { id: string; name: string; timezone: string; address: string; phone: string; privacy_notice_version: string };
+  clinic: { id: string; name: string; timezone: string; address: string; phone: string; privacy_notice_version: string } & Place;
   subscription_status: string;
   mfa_setup_required: boolean;
   environment: string;
   ai_provider: string;
+  features: Record<"listening" | "spoken_values" | "report_reading" | "mismatch_check" | "area_monitor", boolean>;
+  pictures_to_ai: boolean;
   messaging_mode: string;
   idle_minutes: number;
 }
@@ -19,7 +23,8 @@ export interface PatientSummary {
   id: string; local_id: string; name: string; age: number | null; sex: string; phone: string; abha_status: string;
 }
 
-export interface Patient extends PatientSummary {
+export interface Patient extends PatientSummary, Place {
+  locality: string | null; pin_code: string | null;
   birth_date: string | null; age_years: number | null; age_estimated: boolean; email: string | null; address: string | null;
   abha_id: string | null; family_history: string; social_history: string;
   allergy_status: "unknown" | "none_known" | "recorded";
@@ -40,8 +45,8 @@ export interface Encounter {
   amendment_reason: string; created_at: string; updated_at: string; finalized_at: string | null; finalized_by_name: string;
 }
 
-export type VitalKey = "systolic" | "diastolic" | "pulse" | "temperature" | "resp_rate" | "spo2" | "weight";
-export interface Vital { value: number; unit: string; measured_at: string; source: string; verification: string }
+export type VitalKey = "systolic" | "diastolic" | "pulse" | "temperature" | "resp_rate" | "spo2" | "glucose" | "weight";
+export interface Vital { value: number; unit: string; measured_at: string; source: string; verification: string; quote: string }
 
 export interface Alert {
   id: string; rule_id: string; rule_version: string; rule_status: string; severity: Severity; title: string; trigger: string;
@@ -78,7 +83,12 @@ export interface LabResult {
   certainty: "clear" | "uncertain" | "manual"; source_line: string; status: "proposed" | "confirmed" | "rejected";
   original: { value_text: string; unit: string } | null;
 }
+export interface ReportReading {
+  readable: boolean; summary: string; findings: { text: string; importance: "urgent" | "important" | "routine" }[]; fits_case: string[]; to_check: string[];
+  provider: string; read_as: "text" | "pictures"; at: string;
+}
 export interface ReportFile {
+  analysis: ReportReading | null; analysis_status: "none" | "done" | "failed"; analysis_error: string; analysis_reviewed_at: string | null;
   id: string; filename: string; mime: string; extraction: string; extraction_note: string; report_date: string | null; created_at: string;
   encounter_id: string | null; labs?: LabResult[];
 }
@@ -111,14 +121,21 @@ export interface ConversationSummary {
 }
 export interface Listening {
   speech_off: string; languages: Record<string, string>; listen_only_languages: Record<string, string>;
-  recordings: Recording[]; suggestions: LiveSuggestions | null; summary: ConversationSummary | null;
+  revision: number; recordings: Recording[]; suggestions: LiveSuggestions | null; summary: ConversationSummary | null;
 }
 export interface HistorySummary {
   id: string; created_at: string; outdated: boolean; provider: string; reviewed_at: string | null; reviewed_by_name: string;
   content: { overview: string; problems: string[]; medicines_and_allergies: string[]; visits: { date: string; text: string }[]; results: string[]; to_check: string[] };
 }
 
+export interface Mismatch { severity: "important" | "caution"; title: string; detail: string; based_on: string[]; consider: string }
+export interface Mismatches {
+  fixed: Mismatch[]; status: string; basis: string; worth_checking: boolean; ai_error: string;
+  ai: { at: string; provider: string; outdated: boolean; items: (Mismatch & { id: string; action: SuggestionState; note: string })[] } | null;
+}
+
 export interface Workspace {
+  mismatches: Mismatches; heard_instead: Partial<Record<VitalKey, { value: number; at: string; quote: string }>>;
   encounter: Encounter; patient: Patient; allergies: Allergy[]; medications: Medication[]; conditions: Condition[];
   vitals: Partial<Record<VitalKey, Vital>>; missing: string[]; alerts: Alert[]; questions: Question[];
   ai: Partial<Record<"history" | "reasoning", { status: string; error: string; provider: string; model: string; at: string }>>;

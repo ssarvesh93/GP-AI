@@ -35,9 +35,13 @@ export function useListening(id: string, w: WorkspaceApi) {
   const sending = useRef<Promise<void> | null>(null);
   const suggested = useRef({ at: 0, heard: 0, busy: false });
   const gone = useRef(false);
-  const { refresh } = w;
+  const { refresh, revision } = w;
 
-  const accept = useCallback((l: Listening) => { latest.current = l; setData(l); return l; }, []);
+  const accept = useCallback((l: Listening) => {
+    latest.current = l; setData(l);
+    if (l.revision > revision()) refresh().catch(() => {}); // a value was heard and saved
+    return l;
+  }, [refresh, revision]);
   const call = useCallback(async (path: string, options?: Parameters<typeof api>[1]) => accept(await api<Listening>(path, options)), [accept]);
 
   const send = useCallback(() => {

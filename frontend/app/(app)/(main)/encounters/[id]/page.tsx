@@ -12,6 +12,7 @@ import { AssessmentStep } from "@/components/workspace/assessment-step";
 import { ExamStep } from "@/components/workspace/exam-step";
 import { HistoryStep } from "@/components/workspace/history-step";
 import { ListeningChip, ListeningPanel } from "@/components/workspace/listening-panel";
+import { MismatchPanel } from "@/components/workspace/mismatch-panel";
 import { MedicineStep } from "@/components/workspace/medicine-step";
 import { PatientQuestions } from "@/components/workspace/patient-questions";
 import { PlanStep } from "@/components/workspace/plan-step";
@@ -92,7 +93,7 @@ export default function Consultation() {
             {step === "signoff" && <SignOffStep {...props} />}
             <div className="row between">{next ? <Button kind={locked ? undefined : "primary"} onClick={() => go(next[0])}>Next: {next[1]}</Button> : <span />}<IncidentButton encounterId={id} /></div>
           </div>
-          <aside><SafetyPanel ws={ws} w={w} /></aside>
+          <aside className="stack"><SafetyPanel ws={ws} w={w} /><MismatchPanel ws={ws} w={w} locked={locked} /></aside>
         </div>
       </div>
       {ws.encounter.question_mode && !locked && <PatientQuestions ws={ws} w={w} listen={listen} />}
