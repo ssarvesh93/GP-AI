@@ -25,6 +25,26 @@ class HistoryOutput(Strict):
     questions: list[ProposedQuestion]
 
 
+TopicKey = Literal["main", "duration", "course", "severity", "symptoms", "warning", "past", "medicines", "allergies", "pregnancy", "exposure"]
+
+
+class TopicState(Strict):
+    topic: TopicKey
+    state: Literal["known", "missing", "unavailable", "not_needed"]
+    quote: str = Field(description="For a known topic: the exact words from the case that show it. Otherwise an empty string.")
+
+
+class NextQuestion(Strict):
+    topic: TopicKey
+    text: str = Field(description="One short, plain-English question to read aloud to the patient.")
+    reason: str = Field(description="For the doctor: why this is asked now.")
+
+
+class InterviewOutput(Strict):
+    topics: list[TopicState]
+    questions: list[NextQuestion] = Field(description="The one question to ask next. Empty only when no topic is missing.")
+
+
 class Differential(Strict):
     condition: str
     rationale: str

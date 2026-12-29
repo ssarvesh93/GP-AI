@@ -13,7 +13,7 @@ export interface Me {
   mfa_setup_required: boolean;
   environment: string;
   ai_provider: string;
-  features: Record<"listening" | "spoken_values" | "report_reading" | "mismatch_check" | "area_monitor", boolean>;
+  features: Record<"listening" | "spoken_values" | "report_reading" | "mismatch_check" | "area_monitor" | "continuous_questions", boolean>;
   pictures_to_ai: boolean;
   messaging_mode: string;
   idle_minutes: number;
@@ -59,7 +59,13 @@ export interface Alert {
 export type AnswerStatus = "unanswered" | "answered" | "negative" | "unknown" | "declined";
 export interface Question {
   id: string; text: string; original_text: string; reason: string; origin: "ai" | "doctor"; status: "proposed" | "authorized" | "rejected";
-  answer_status: AnswerStatus; answer: string; answered_by: string; verified: boolean;
+  answer_status: AnswerStatus; answer: string; answered_by: string; verified: boolean; created_at: string;
+}
+
+/** The doctor's one permission to ask, and how far each topic is. */
+export interface Interview {
+  state: "asking" | "complete" | "stopped" | "limit" | "alert"; at: string; by: string; prepared: boolean;
+  topics: { key: string; label: string; quote: string; state: "known" | "missing" | "unavailable" | "not_needed" | "unclear" }[];
 }
 
 export type SuggestionState = "pending" | "accepted" | "modified" | "rejected" | "incorrect";
@@ -140,6 +146,7 @@ export interface Workspace {
   mismatches: Mismatches; heard_waiting: Partial<Record<VitalKey, HeardValue>>; heard_alerts: Pick<Alert, "severity" | "title" | "trigger" | "action">[];
   encounter: Encounter; patient: Patient; allergies: Allergy[]; medications: Medication[]; conditions: Condition[];
   vitals: Partial<Record<VitalKey, Vital>>; missing: string[]; alerts: Alert[]; questions: Question[];
+  interview: Interview | null; interview_topics: { key: string; label: string }[];
   ai: Partial<Record<"history" | "reasoning", { status: string; error: string; provider: string; model: string; at: string }>>;
   reasoning: Reasoning | null; documents: ReportFile[]; labs: LabResult[]; orders: Order[]; medication_check: MedicationCheck | null;
   notes: Partial<Record<"soap" | "instructions", Note>>; messages: Message[]; blockers: string[]; note_blockers: string[];

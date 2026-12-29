@@ -121,6 +121,11 @@ BACKGROUND = (r"diabet\w*|sugar|hypertens\w*|blood pressure|asthma|thyroid|\btb\
 DAYS = {"hours": 1 / 24, "days": 1, "weeks": 7, "months": 30, "years": 365}
 
 
+def prepared_questions(case: str) -> tuple[str, ...]:
+    """Questions from the pack that fit the complaint and are not answered in it."""
+    return tuple(q for trigger, group in QUESTIONS if affirmed(case, trigger) for covered, q, _ in group if not mentioned(case, covered))
+
+
 def statements(transcript: str) -> str:
     """Leaves out questions: "Any chest pain?" is not a symptom."""
     return " ".join(s for s in re.split(r"(?<=[.?!])\s+|\n", transcript) if s.strip() and not s.strip().endswith("?"))

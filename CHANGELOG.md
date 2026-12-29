@@ -1,5 +1,11 @@
 # What changed
 
+## 1.3.0
+
+- **Let the AI ask until it has enough**: the doctor allows the topics once, and GP-AI then asks the patient question after question, following the answers, until every topic is complete.
+- It stops by itself when the topics are complete, after 25 questions, when the doctor or patient stops it, and at once when an answer raises a critical alert.
+- The doctor sees which topics have an answer and which are still open, and can confirm all answers together after reading them.
+
 ## 1.2.3
 
 - `py start.py --invite "Dr Rao" "Dr Khan"` shares the app with a private link for each person. Use it when Cloudflare's email check does not let your doctors in.

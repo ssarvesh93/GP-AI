@@ -3,6 +3,7 @@ import { Check, HelpCircle, MonitorSmartphone, Pencil, Plus, Sparkles, X } from 
 import { useState } from "react";
 import type { AnswerStatus, Question } from "@/lib/types";
 import { Button, Confirmed, Field, Notice, SelectField, Suggested, TextArea, TextField, Unverified } from "../ui";
+import { AskUntilComplete, InterviewResult } from "./interview";
 import { type StepProps, useAction } from "./shared";
 
 export const ANSWER: Record<AnswerStatus, string> = { unanswered: "Not answered yet", answered: "Answered", negative: "No", unknown: "Patient does not know", declined: "Patient declined" };
@@ -60,6 +61,7 @@ export function HistoryStep({ w, ws, values, locked }: StepProps) {
   const proposed = ws.questions.filter((q) => q.status === "proposed");
   const authorized = ws.questions.filter((q) => q.status === "authorized");
   const waiting = authorized.filter((q) => q.answer_status === "unanswered");
+  const unread = authorized.filter((q) => q.answer_status !== "unanswered" && !q.verified);
   const ai = ws.ai.history;
   return (
     <div className="stack loose">
@@ -72,14 +74,15 @@ export function HistoryStep({ w, ws, values, locked }: StepProps) {
         </div>
       </section>
       <section className="sheet stack">
-        <div className="row between"><div><h2>Questions to ask</h2><p className="muted small">Nothing is asked until you choose it.</p></div>
-          {!locked && <Button icon={<Sparkles size={17} aria-hidden />} busy={busy === "suggest"} disabled={!values.complaint.trim()} onClick={() => go("suggest", () => w.act("/questions/suggest", { method: "POST" }))}>Suggest missing questions</Button>}</div>
+        <div className="row between"><div><h2>Questions to ask</h2><p className="muted small">Nothing is asked until you allow it.</p></div>
+          {!locked && <div className="row"><AskUntilComplete w={w} ws={ws} /><Button icon={<Sparkles size={17} aria-hidden />} busy={busy === "suggest"} disabled={!values.complaint.trim()} onClick={() => go("suggest", () => w.act("/questions/suggest", { method: "POST" }))}>Suggest missing questions</Button></div>}</div>
+        <InterviewResult ws={ws} />
         {busy === "suggest" && <p role="status" className="muted">Looking for gaps in the history. This can take up to a minute.</p>}
         {ai?.status === "failed" && !busy && <Notice tone="amber" role="status">No suggestions this time. {ai.error} You can keep working and add your own questions.</Notice>}
         {ai?.status === "ok" && !proposed.length && !busy && !locked && <p className="muted small">No more suggestions for what is recorded so far.</p>}
         {!locked && proposed.length > 0 && <><div><Suggested>{ai?.provider === "builtin" ? "Suggested by the demonstration pack" : "Suggested by AI"}</Suggested></div><ul className="stack">{proposed.map((q) => <Proposed key={q.id} q={q} w={w} />)}</ul></>}
         {authorized.length > 0 && <>
-          <div className="row between"><h3>Questions you chose</h3>{!locked && waiting.length > 0 && <Button small icon={<MonitorSmartphone size={16} aria-hidden />} busy={busy === "mode"} onClick={() => go("mode", () => w.act("/question-mode", { body: { on: true } }))}>Let the patient answer on this screen</Button>}</div>
+          <div className="row between"><h3>{ws.interview ? "Questions and answers" : "Questions you chose"}</h3>{!locked && unread.length > 1 && <Button small icon={<Check size={16} aria-hidden />} busy={busy === "all"} onClick={() => go("all", async () => { for (const q of unread) await w.act(`/questions/${q.id}`, { method: "PATCH", body: { verified: true } }); }, "Answers confirmed.")}>I have read these {unread.length} answers, confirm all</Button>}{!locked && waiting.length > 0 && <Button small icon={<MonitorSmartphone size={16} aria-hidden />} busy={busy === "mode"} onClick={() => go("mode", () => w.act("/question-mode", { body: { on: true } }))}>Let the patient answer on this screen</Button>}</div>
           <ul className="lines">{authorized.map((q) => <Authorized key={q.id + q.answer_status + q.answer} q={q} w={w} locked={locked} />)}</ul></>}
         {!locked && <form className="row" onSubmit={(e) => { e.preventDefault(); if (own.trim().length > 2) go("own", () => w.act("/questions", { body: { text: own } })).then((ok) => { if (ok) setOwn(""); }); }}>
           <input className="input grow" style={{ minWidth: 200 }} aria-label="Add your own question" placeholder="Add your own question" maxLength={500} value={own} onChange={(e) => setOwn(e.target.value)} />

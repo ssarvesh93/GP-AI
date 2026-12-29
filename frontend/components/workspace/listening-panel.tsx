@@ -9,6 +9,7 @@ import type { ConversationSummary, Recording, Workspace } from "@/lib/types";
 import type { ListeningApi } from "@/lib/use-listening";
 import { useMe } from "../session";
 import { Button, Checkbox, Confirmed, Dialog, Notice, SelectField, Spinner, Suggested, TextArea, TextField, Unverified, useToast } from "../ui";
+import { AskUntilComplete } from "./interview";
 import { type StepProps, useAction } from "./shared";
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -150,6 +151,7 @@ export function ListeningPanel(props: Props) {
       <div className="row">
         {!show && !!s?.warning_signs.length && <Unverified>{s.warning_signs.length === 1 ? "1 warning sign" : `${s.warning_signs.length} warning signs`} mentioned</Unverified>}
         {(mic === "on" || s) && <Button icon={<Lightbulb size={17} aria-hidden />} aria-expanded={show} onClick={() => setShow(!show)}>{show ? "Hide suggestions" : `Show suggestions${count ? ` (${count})` : ""}`}</Button>}
+        {!locked && mic === "on" && <AskUntilComplete w={props.w} ws={props.ws} />}
         {mic === "on" ? <Button kind="primary" icon={<Square size={15} aria-hidden />} onClick={listen.stop}><Meter level={listen.level} />Stop recording, {clock(listen.seconds)}</Button>
           : !locked && <Button kind={kept.length ? undefined : "primary"} busy={mic !== "off"} icon={<Mic size={17} aria-hidden />} onClick={() => setAsking(true)}>{kept.length ? "Record more" : "Turn on the microphone"}</Button>}
       </div>

@@ -191,6 +191,8 @@ class Encounter(IdMixin, ClinicOwned, Base):
     follow_up_date: Mapped[date | None] = mapped_column(Date, index=True)
     follow_up_note: Mapped[str] = mapped_column(Text, default="")
     question_mode: Mapped[bool] = mapped_column(Boolean, default=False)
+    # What the doctor let GP-AI ask about in one go, and how far that is. See routers/interview.py.
+    interview: Mapped[dict[str, Any] | None] = mapped_column(JSONText)
     amendment_reason: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
@@ -242,6 +244,7 @@ class HistoryQuestion(IdMixin, ClinicOwned, Base):
     answered_by: Mapped[str] = mapped_column(String(10), default="")  # doctor | patient
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
     position: Mapped[int] = mapped_column(Integer, default=0)
+    topic: Mapped[str | None] = mapped_column(String(20))  # set when GP-AI asked it to complete a topic
 
 
 class SafetyAlert(IdMixin, ClinicOwned, Base):

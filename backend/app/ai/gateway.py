@@ -17,10 +17,10 @@ from ..services import current_vitals, patient_age, rows
 from . import providers
 from .deidentify import build_context, scrub
 from .prompts import PROMPT_VERSION
-from .schemas import CheckOutput, ConversationOutput, HistoryOutput, ListenOutput, PatientHistoryOutput, ReasoningOutput, ReportOutput
+from .schemas import CheckOutput, ConversationOutput, HistoryOutput, InterviewOutput, ListenOutput, PatientHistoryOutput, ReasoningOutput, ReportOutput
 
 log = logging.getLogger("gpai.ai")
-SCHEMAS = {"history": HistoryOutput, "reasoning": ReasoningOutput, "listen": ListenOutput, "conversation": ConversationOutput,
+SCHEMAS = {"history": HistoryOutput, "interview": InterviewOutput, "reasoning": ReasoningOutput, "listen": ListenOutput, "conversation": ConversationOutput,
            "patient": PatientHistoryOutput, "report": ReportOutput, "check": CheckOutput}
 
 
@@ -55,7 +55,7 @@ def _case(db: Session, enc: Encounter, task: str) -> dict:
         rows(db, Allergy, Allergy.patient_id == patient.id, Allergy.status == "active"),
         rows(db, Medication, Medication.patient_id == patient.id, Medication.status.in_(["current", "unverified"])),
         rows(db, LabResult, LabResult.patient_id == patient.id, LabResult.status == "confirmed")[-20:])
-    if task in ("reasoning", "listen", "check") and (found := _unchecked_reports(db, enc, patient)):
+    if task in ("reasoning", "listen", "check", "interview") and (found := _unchecked_reports(db, enc, patient)):
         context["reports_read_by_software"] = found
     if task in ("report", "check"):
         context["doctors_working_diagnosis"] = scrub(enc.assessment, patient) or "not recorded"

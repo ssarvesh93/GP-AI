@@ -350,6 +350,10 @@ class AskIn(Body):
     ask_patient: bool = False
 
 
+class InterviewIn(Body):
+    topics: list[Annotated[str, StringConstraints(max_length=20)]] = Field(min_length=1, max_length=20)
+
+
 class SpeechIn(Body):
     language: LanguageCode = "en-IN"
 

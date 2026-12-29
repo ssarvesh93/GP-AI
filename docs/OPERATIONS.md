@@ -41,7 +41,7 @@ What happens to the doctors' work:
 If a new version misbehaves:
 
 - `py start.py --undo-update` goes back to the version that ran before. Records are copied first and kept. Only information that the older version has no place for is removed, and it stays in the copy.
-- To switch off one feature without changing the version, put it in `backend/.env` and restart. For example `FEATURES_OFF=mismatch_check`. The names are `listening`, `spoken_values`, `report_reading`, `mismatch_check` and `area_monitor`. Several are separated by commas. Records, notes and safety rules cannot be switched off.
+- To switch off one feature without changing the version, put it in `backend/.env` and restart. For example `FEATURES_OFF=mismatch_check`. The names are `listening`, `spoken_values`, `report_reading`, `mismatch_check`, `area_monitor` and `continuous_questions`. Several are separated by commas. Records, notes and safety rules cannot be switched off.
 
 For whoever writes a patch: raise `backend/app/version.py`, describe it in `CHANGELOG.md`, and run the tests. A database change goes into a new file in `backend/migrations/versions/`. It may add tables and columns but not remove or rebuild any, and a test checks this. That keeps updates quick and makes them possible to undo.
 
@@ -116,3 +116,13 @@ This version is a working first release, not a cleared clinical product. Complet
 ## Not included yet
 
 Telling speakers apart in a recording, the shared epidemic dashboard by region and disease, ABDM connection, SMS and WhatsApp delivery, online payment, and screens in languages other than English. These belong to later versions in the requirements document.
+
+## Questions until the history is complete
+
+The doctor chooses topics once, and GP-AI asks until each one is settled. The topics, what completes each one, the prepared questions and the limits are in `backend/app/clinical/interview.py`. They are a draft that the clinical lead has to approve.
+
+- A topic counts as known only when the AI can point to words that really are in the record or in an answer. Otherwise GP-AI asks again, up to a limit for each topic, and then leaves the topic to the doctor as unclear.
+- "I do not know" and "I prefer not to answer" are kept as they are and never count as a no.
+- When the AI fails or its credit is used up, prepared questions take over.
+- Each answer needs one AI request, so one patient can use up to 25.
+- The requirements document says that the doctor sees every question before it is asked (FR-HAI-002). In this mode the doctor approves topics, not single questions. To keep to that requirement, set `FEATURES_OFF=continuous_questions`; choosing questions one by one still works.

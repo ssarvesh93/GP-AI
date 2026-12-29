@@ -7,7 +7,7 @@ from sqlalchemy import inspect, select, update
 from sqlalchemy.orm import Session
 
 from .audit import record
-from .clinical import consistency, safety
+from .clinical import consistency, interview, safety
 from .crypto import sha256
 from .db import utcnow
 from .models import (HEARD, AIInteraction, Allergy, ClinicalNote, Condition, Document, Encounter, HistoryQuestion, LabResult,
@@ -152,6 +152,35 @@ def heard_alerts(db: Session, enc: Encounter, waiting: dict[str, Observation]) -
             for r, finding in then if r.severity != "info" and (r.id, finding) not in known]
 
 
+def interview_topics(db: Session, enc: Encounter) -> list[interview.Topic]:
+    patient = get_or_404(db, Patient, enc.patient_id)
+    return interview.topics_for(patient_age(patient), patient.sex)
+
+
+def interview_out(enc: Encounter) -> dict | None:
+    if not (s := enc.interview):
+        return None
+    return {"state": s["state"], "at": s["at"], "by": s["by"], "prepared": s.get("prepared", False), "topics": [
+        {"key": k, "label": interview.BY_KEY[k].label, **s["topics"].get(k, {"state": "missing", "quote": ""})} for k in s["scope"]]}
+
+
+def stop_interview(enc: Encounter) -> None:
+    if enc.interview and enc.interview["state"] == "asking":
+        enc.interview = enc.interview | {"state": "stopped"}
+
+
+def critical_alerts(db: Session, enc: Encounter) -> list[str]:
+    return [a.id for a in rows(db, SafetyAlert, SafetyAlert.encounter_id == enc.id, SafetyAlert.status == "active", SafetyAlert.severity == "critical")]
+
+
+def stop_for_alert(db: Session, enc: Encounter) -> bool:
+    """A new critical alert ends the questions: the doctor has to see it now, not after the last question."""
+    if not enc.interview or enc.interview["state"] != "asking" or not set(critical_alerts(db, enc)) - set(enc.interview["alerts"]):
+        return False
+    enc.interview = enc.interview | {"state": "alert"}
+    return True
+
+
 def medication_context(db: Session, enc: Encounter):
     orders = rows(db, MedicationOrder, MedicationOrder.encounter_id == enc.id)
     current = rows(db, Medication, Medication.patient_id == enc.patient_id, Medication.status.in_(["current", "unverified"]))
@@ -285,7 +314,7 @@ def workspace(db: Session, enc: Encounter) -> dict:
     who = names(db, [enc.doctor_id, enc.updated_by, enc.finalized_by, *(a.acknowledged_by for a in alerts),
                      *(n.approved_by for n in notes.values())])
     return {
-        "encounter": dump(enc) | {"doctor_name": who.get(enc.doctor_id, ""), "finalized_by_name": who.get(enc.finalized_by, "")},
+        "encounter": dump(enc, "interview") | {"doctor_name": who.get(enc.doctor_id, ""), "finalized_by_name": who.get(enc.finalized_by, "")},
         "patient": patient_out(patient),
         "allergies": [dump(a) for a in allergies], "medications": [dump(m) for m in meds],
         "conditions": [dump(c) for c in rows(db, Condition, Condition.patient_id == enc.patient_id, Condition.status == "active")],
@@ -294,6 +323,7 @@ def workspace(db: Session, enc: Encounter) -> dict:
         "heard_waiting": offers, "heard_alerts": heard_alerts(db, enc, waiting),
         "heard_instead": offers,  # the name that screens opened before version 1.2.1 look for
         "missing": missing_information(enc, vitals),
+        "interview": interview_out(enc), "interview_topics": [{"key": t.key, "label": t.label} for t in interview_topics(db, enc)],
         "alerts": [dump(a) | {"acknowledged_by_name": who.get(a.acknowledged_by, "")} for a in alerts],
         "questions": [dump(q) for q in rows(db, HistoryQuestion, HistoryQuestion.encounter_id == enc.id,
                                             order=HistoryQuestion.position)],

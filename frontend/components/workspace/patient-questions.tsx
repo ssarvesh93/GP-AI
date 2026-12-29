@@ -5,7 +5,7 @@ import { api, errorText } from "@/lib/api";
 import type { Workspace } from "@/lib/types";
 import type { ListeningApi } from "@/lib/use-listening";
 import { useMe } from "../session";
-import { Button, Notice } from "../ui";
+import { Button, Notice, Spinner } from "../ui";
 import type { StepProps } from "./shared";
 
 type Spoken = { text: string; audio: string };
@@ -21,7 +21,7 @@ function deviceVoice(text: string): boolean {
   return true;
 }
 
-/** Full-screen view for the patient. GP-AI asks only the questions the doctor allowed, and shows no clinical information. */
+/** Full-screen view for the patient. GP-AI asks only the questions or topics the doctor allowed, and shows no clinical information. */
 export function PatientQuestions({ ws, w, listen }: { ws: Workspace; w: StepProps["w"]; listen: ListeningApi }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -33,13 +33,15 @@ export function PatientQuestions({ ws, w, listen }: { ws: Workspace; w: StepProp
   }
   const waiting = ws.questions.filter((q) => q.status === "authorized" && q.answer_status === "unanswered");
   const total = useRef(waiting.length);
+  const answered = ws.questions.filter((x) => ws.interview && x.answer_status !== "unanswered" && x.created_at >= ws.interview.at).length;
   const heading = useRef<HTMLParagraphElement>(null);
   const [text, setText] = useState("");
   const [said, setSaid] = useState<Spoken | null>(null);
   const [from, setFrom] = useState<number | null>(null);
   const player = useRef<HTMLAudioElement | null>(null);
   const cache = useRef(new Map<string, Promise<Spoken>>());
-  const q = waiting[0];
+  const asking = ws.interview?.state === "asking", alert = ws.interview?.state === "alert";
+  const q = alert ? undefined : waiting[0];
   // Without credit, the question is read by the device in English instead. The patient is not told about credit.
   const { creditOut } = useMe();
   const speech = listen.data && !listen.data.speech_off && creditOut !== "all" && creditOut !== "speech" ? listen.data : null;
@@ -88,7 +90,16 @@ export function PatientQuestions({ ws, w, listen }: { ws: Workspace; w: StepProp
     document.body.style.overflow = "hidden";
     return () => { d.removeEventListener("close", show); d.close(); document.body.style.overflow = ""; };
   }, []);
-  const save = (answer_status: string, answer = "") => go("save", () => w.act(`/questions/${q.id}`, { method: "PATCH", body: { answer_status, answer, answered_by: "patient" } }));
+  const { act } = w;
+  const next = useCallback(async () => {
+    setBusy("next"); setError("");
+    try { await act("/interview/next", { method: "POST" }); } catch (e) { setError(errorText(e)); }
+    setBusy("");
+  }, [act]);
+  // After each answer, GP-AI thinks of the next question until the topics the doctor allowed are complete.
+  const more = asking && !q;
+  useEffect(() => { if (more) next(); }, [more, next]);
+  const save = (answer_status: string, answer = "") => go("save", () => w.act(`/questions/${q!.id}`, { method: "PATCH", body: { answer_status, answer, answered_by: "patient" } }));
   const stop = () => go("stop", () => w.act("/question-mode", { body: { on: false } }));
   const canSpeak = on && listen.mic === "on";
   const speak = () => {
@@ -103,7 +114,7 @@ export function PatientQuestions({ ws, w, listen }: { ws: Workspace; w: StepProp
   };
   return (
     <dialog ref={dialog} className="ask" aria-label="Questions for the patient" onCancel={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Escape") e.preventDefault(); }}>
-      <div className="row between"><span className="muted">{q ? `Question ${total.current - waiting.length + 1} of ${total.current}` : "Finished"}</span>
+      <div className="row between"><span className="muted">{more ? "" : !q ? "Finished" : asking ? `Question ${answered + 1}` : `Question ${total.current - waiting.length + 1} of ${total.current}`}</span>
         <div className="row">{speech && q && <select className="input" style={{ width: "auto" }} aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value)}>{Object.entries(speech.languages).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
           <Button small icon={<Square size={14} aria-hidden />} busy={busy === "stop"} onClick={stop}>Stop and return to doctor</Button></div></div>
       <div className="body">
@@ -118,7 +129,7 @@ export function PatientQuestions({ ws, w, listen }: { ws: Workspace; w: StepProp
             <Button disabled={busy === "save" || busy === "hear"} onClick={() => save("negative")}>No</Button>
             <Button disabled={busy === "save" || busy === "hear"} onClick={() => save("unknown")}>I do not know</Button>
             <Button className="wide" disabled={busy === "save" || busy === "hear"} onClick={() => save("declined")}>I prefer not to answer</Button>
-          </div></> : <><p className="question" ref={heading} tabIndex={-1} style={{ outline: "none" }}>Thank you. Please hand this back to your doctor.</p><p className="muted">Your doctor will read your answers with you.</p></>}
+          </div></> : more ? <div className="stack" role="status">{error ? <div><Button kind="primary" onClick={next}>Try again</Button></div> : <><p className="question">Thank you. One moment, please.</p><p className="row muted"><Spinner /> The next question is coming.</p></>}</div> : <><p className="question" ref={heading} tabIndex={-1} style={{ outline: "none" }}>{alert ? "Please hand this to your doctor now." : "Thank you. Please hand this back to your doctor."}</p><p className="muted">{alert ? "Your doctor would like to talk with you about your answer." : "Your doctor will read your answers with you."}</p></>}
       </div>
       {error && <Notice tone="red" role="alert">{error}</Notice>}
       <p className="muted small" style={{ textAlign: "center" }}>If you feel very unwell, tell the doctor now.</p>

@@ -18,7 +18,7 @@ from ..schemas import (VITALS, Acknowledge, CheckReview, EncounterCreate, Encoun
                        QuestionMode, QuestionPatch, Reason, ReminderIn, SuggestionAction, VitalsIn)
 from ..security import Current, active_doctor, doctor, get_db, get_or_404
 from ..services import (blockers, current_vitals, dump, heard_waiting, latest_notes, medication_context, mismatches, names, note_blockers, open_encounter,
-                        patient_age, rows, run_safety, touch, workspace)
+                        patient_age, rows, run_safety, stop_for_alert, stop_interview, touch, workspace)
 
 router = APIRouter(tags=["encounters"])
 
@@ -218,6 +218,7 @@ def update_question(encounter_id: str, question_id: str, body: QuestionPatch, cu
         q.answer_status, q.answer, q.verified = "unanswered", "", False
     touch(db, enc, cur)
     run_safety(db, enc, cur)
+    stop_for_alert(db, enc)
     record(db, "question.update", user=cur.user, entity="question", entity_id=q.id,
            detail={"fields": sorted(new), "status": q.status, "answer_status": q.answer_status})
     return _done(db, enc)
@@ -227,6 +228,8 @@ def update_question(encounter_id: str, question_id: str, body: QuestionPatch, cu
 def question_mode(encounter_id: str, body: QuestionMode, cur: Current = Depends(doctor), db: Session = Depends(get_db)):
     enc = open_encounter(db, encounter_id)
     enc.question_mode = body.on
+    if not body.on:
+        stop_interview(enc)
     record(db, "question_mode." + ("start" if body.on else "stop"), user=cur.user, entity="encounter", entity_id=enc.id)
     return _done(db, enc)
 
@@ -397,6 +400,7 @@ def send_to_review(encounter_id: str, cur: Current = Depends(doctor), db: Sessio
         raise HTTPException(409, "Before review: " + " ".join(todo))
     _draft_notes(db, enc, cur)
     enc.status, enc.question_mode = "under_review", False
+    stop_interview(enc)
     record(db, "encounter.review", user=cur.user, entity="encounter", entity_id=enc.id)
     return _done(db, enc)
 

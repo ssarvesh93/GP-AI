@@ -208,10 +208,10 @@ def remove(recording_id: str, body: Reason, cur: Current = Depends(doctor), db: 
 
 # --- Live suggestions -------------------------------------------------------------------------
 
-def _heard(db: Session, enc: Encounter) -> tuple[str, Patient]:
+def _heard(db: Session, enc: Encounter, required: bool = True) -> tuple[str, Patient]:
     patient = get_or_404(db, Patient, enc.patient_id)
     text = transcript(db, enc.id)
-    if not text.strip():
+    if required and not text.strip():
         raise HTTPException(422, "Nothing has been turned into text yet.")
     return scrub(text, patient), patient
 
