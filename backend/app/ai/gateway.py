@@ -16,14 +16,17 @@ from ..services import current_vitals, patient_age, rows
 from . import providers
 from .deidentify import build_context
 from .prompts import PROMPT_VERSION
-from .schemas import HistoryOutput, ReasoningOutput
+from .schemas import ConversationOutput, HistoryOutput, ListenOutput, PatientHistoryOutput, ReasoningOutput
 
 log = logging.getLogger("gpai.ai")
-SCHEMAS = {"history": HistoryOutput, "reasoning": ReasoningOutput}
+SCHEMAS = {"history": HistoryOutput, "reasoning": ReasoningOutput, "listen": ListenOutput, "conversation": ConversationOutput,
+           "patient": PatientHistoryOutput}
 
 
-def _check_references(output: dict, passages: list[dict]) -> dict:
+def _check_references(task: str, output: dict, passages: list[dict]) -> dict:
     """Attach the cited passages and drop any reference that was not actually supplied."""
+    if task != "reasoning":
+        return output
     known = {p["ref"] for p in passages}
     for group in ("differentials", "red_flags", "investigations", "management"):
         for item in output.get(group, []):
@@ -32,8 +35,7 @@ def _check_references(output: dict, passages: list[dict]) -> dict:
     return output
 
 
-def run_task(db: Session, enc: Encounter, cur: Current, task: str) -> AIInteraction:
-    cfg = get_settings()
+def _case(db: Session, enc: Encounter, task: str) -> dict:
     patient = get_or_404(db, Patient, enc.patient_id)
     questions = rows(db, HistoryQuestion, HistoryQuestion.encounter_id == enc.id, HistoryQuestion.status != "rejected")
     context = build_context(
@@ -42,9 +44,18 @@ def run_task(db: Session, enc: Encounter, cur: Current, task: str) -> AIInteract
         rows(db, Allergy, Allergy.patient_id == patient.id, Allergy.status == "active"),
         rows(db, Medication, Medication.patient_id == patient.id, Medication.status.in_(["current", "unverified"])),
         rows(db, LabResult, LabResult.patient_id == patient.id, LabResult.status == "confirmed")[-20:])
-    if task == "history":
+    if task in ("history", "listen"):
         context["already_proposed_questions"] = [q["question"] for q in context["answers_to_history_questions"]] + [
             q.text for q in questions if q.answer_status == "unanswered"]
+    return context
+
+
+def run_task(db: Session, enc: Encounter, cur: Current, task: str, *, context: dict | None = None, heard: str = "") -> AIInteraction:
+    """`context` replaces the consultation's own case data. `heard` adds a transcript, already stripped of identifiers."""
+    cfg = get_settings()
+    context = context or _case(db, enc, task)
+    if heard:
+        context["transcript"] = heard
     passages = retrieve(db, " ".join([context["chief_complaint"], context["history"], context["examination"]])) \
         if task == "reasoning" else []
     item = AIInteraction(
@@ -60,7 +71,7 @@ def run_task(db: Session, enc: Encounter, cur: Current, task: str) -> AIInteract
         item.provider, item.model = provider.name, provider.model
         result = provider.run(task, context, passages, SCHEMAS[task], item.id)
         item.model = provider.model
-        item.output, item.status = _check_references(result.model_dump(), passages), "ok"
+        item.output, item.status = _check_references(task, result.model_dump(), passages), "ok"
     except providers.ProviderError as e:
         item.error = str(e)[:300]
     except Exception as e:  # a provider fault must never break the consultation

@@ -9,7 +9,7 @@ from sqlalchemy import text
 from .config import get_settings
 from .db import engine
 from .messaging import Scheduler
-from .routers import admin, auth, encounters, labs, patients
+from .routers import admin, auth, encounters, labs, listening, patients
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("gpai")
@@ -58,7 +58,7 @@ async def unexpected(request: Request, exc: Exception):
     return JSONResponse({"detail": "Something went wrong and your change was not saved. Please try again."}, 500)
 
 
-for r in (auth, patients, encounters, labs, admin):
+for r in (auth, patients, encounters, listening, labs, admin):
     app.include_router(r.router, prefix="/api")
 
 

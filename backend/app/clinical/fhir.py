@@ -4,9 +4,10 @@ Structure only. Terminology codes, ABDM profiles and the final FHIR version are 
 """
 from sqlalchemy.orm import Session
 
-from ..models import (Allergy, ClinicalNote, Condition, Document, Encounter, LabResult, Medication, MedicationOrder,
+from ..models import (Allergy, ClinicalNote, Condition, ConversationSummary, Document, Encounter, LabResult, Medication, MedicationOrder,
                       Observation, Patient)
 from ..services import rows
+from .conversation import transcript
 
 LOINC = {"systolic": "8480-6", "diastolic": "8462-4", "pulse": "8867-4", "temperature": "8310-5", "resp_rate": "9279-1",
          "spo2": "59408-5", "weight": "29463-7"}
@@ -41,6 +42,14 @@ def patient_bundle(db: Session, p: Patient) -> dict:
             out.append({"resourceType": "Composition", "id": n.id, "status": "final", "type": {"text": n.kind}, "subject": subject,
                         "encounter": ref, "date": n.approved_at.isoformat(), "title": n.kind,
                         "section": [{"title": k, "text": {"status": "generated", "div": v}} for k, v in n.content.items()]})
+        if said := transcript(db, e.id):
+            out.append({"resourceType": "Communication", "id": f"transcript-{e.id}", "status": "completed", "subject": subject, "encounter": ref,
+                        "category": [{"text": "Consultation transcript, made by speech recognition"}], "payload": [{"contentString": said}]})
+        for s in rows(db, ConversationSummary, ConversationSummary.encounter_id == e.id, ConversationSummary.status != "replaced"):
+            out.append({"resourceType": "Composition", "id": s.id, "status": "final" if s.status == "approved" else "preliminary",
+                        "type": {"text": "conversation_summary"}, "subject": subject, "encounter": ref, "date": s.created_at.isoformat(),
+                        "title": "Conversation summary",
+                        "section": [{"title": k, "text": {"status": "generated", "div": v}} for k, v in s.content.items()]})
     for o in of(Observation):
         if o.replaced_at is None:
             out.append({"resourceType": "Observation", "id": o.id, "status": "final",

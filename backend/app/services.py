@@ -11,7 +11,7 @@ from .clinical import safety
 from .crypto import sha256
 from .db import utcnow
 from .models import (AIInteraction, Allergy, ClinicalNote, Condition, Document, Encounter, HistoryQuestion, LabResult,
-                     Medication, MedicationCheck, MedicationOrder, Message, Observation, Patient, SafetyAlert, Suggestion,
+                     Medication, MedicationCheck, MedicationOrder, Message, Observation, Patient, Recording, SafetyAlert, Suggestion,
                      User)
 from .schemas import VITALS
 from .security import Current, get_or_404
@@ -136,6 +136,8 @@ def latest_notes(db: Session, encounter_id: str) -> dict[str, ClinicalNote]:
 def blockers(db: Session, enc: Encounter) -> list[str]:
     """Everything the doctor must complete before finalizing."""
     todo = []
+    if rows(db, Recording, Recording.encounter_id == enc.id, Recording.status == "recording"):
+        todo.append("Stop the recording.")
     if not enc.complaint.strip():
         todo.append("Enter the chief complaint.")
     if not enc.assessment.strip():

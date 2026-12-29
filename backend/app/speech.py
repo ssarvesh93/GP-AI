@@ -1,0 +1,83 @@
+"""Speech in and out through Sarvam AI: speech to English text, translation, and a spoken voice.
+
+Request shapes follow Sarvam's official Python package (sarvamai 0.1.52).
+Audio leaves this computer only when AI_PROVIDER is a real provider and SARVAM_API_KEY is set.
+"""
+import base64
+
+import httpx
+
+from .config import get_settings
+
+BASE = "https://api.sarvam.ai"
+# Languages that can be both understood and spoken aloud.
+LANGUAGES = {"en-IN": "English", "hi-IN": "Hindi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "kn-IN": "Kannada", "ml-IN": "Malayalam",
+             "mr-IN": "Marathi", "od-IN": "Odia", "pa-IN": "Punjabi", "ta-IN": "Tamil", "te-IN": "Telugu"}
+# Languages that can be understood only.
+LISTEN_ONLY = {"kok-IN": "Konkani", "ur-IN": "Urdu", "as-IN": "Assamese", "ne-IN": "Nepali", "ks-IN": "Kashmiri", "sd-IN": "Sindhi",
+               "sa-IN": "Sanskrit", "sat-IN": "Santali", "mni-IN": "Manipuri", "brx-IN": "Bodo", "mai-IN": "Maithili", "doi-IN": "Dogri"}
+
+
+class SpeechError(Exception):
+    """Carries a message that is safe to show to the doctor."""
+
+
+def unavailable() -> str:
+    """Why speech is off, or an empty string when it is on."""
+    cfg = get_settings()
+    if cfg.ai_provider == "builtin":
+        return "Speech to text is off, because the app is using its built-in demonstration. Set AI_PROVIDER=sarvam and SARVAM_API_KEY in backend/.env."
+    if not cfg.sarvam_api_key:
+        return "Speech to text needs SARVAM_API_KEY in backend/.env."
+    return ""
+
+
+def _post(path: str, **kw) -> dict:
+    if reason := unavailable():
+        raise SpeechError(reason)
+    cfg = get_settings()
+    r = None
+    for _ in range(2):
+        try:
+            r = httpx.post(BASE + path, headers={"api-subscription-key": cfg.sarvam_api_key}, timeout=cfg.ai_timeout_seconds, **kw)
+        except httpx.TimeoutException:
+            raise SpeechError("The speech service took too long to respond.") from None
+        except httpx.HTTPError:
+            raise SpeechError("The speech service could not be reached.") from None
+        if r.status_code not in (429, 500, 502, 503):
+            break
+    known = {401: "The speech service rejected the API key.", 403: "The speech service rejected the API key.",
+             402: "The Sarvam account has no remaining credit.", 429: "The speech service is busy. Try again shortly."}
+    if r.status_code != 200:
+        raise SpeechError(known.get(r.status_code, f"The speech service returned an error ({r.status_code})."))
+    try:
+        return r.json()
+    except ValueError:
+        raise SpeechError("The speech service sent an unreadable answer.") from None
+
+
+def transcribe(wav: bytes, language: str = "unknown") -> tuple[str, str]:
+    """Up to 30 seconds of speech in any supported language, returned as (English text, detected language)."""
+    data = _post("/speech-to-text", files={"file": ("speech.wav", wav, "audio/wav")},
+                 data={"model": get_settings().sarvam_speech_model, "mode": "translate", "language_code": language})
+    if not isinstance(data.get("transcript"), str):
+        raise SpeechError("The speech service sent an unreadable answer.")
+    return data["transcript"].strip(), data.get("language_code") or language
+
+
+def translate(text: str, language: str) -> str:
+    if language == "en-IN":
+        return text
+    data = _post("/translate", json={"input": text[:2000], "source_language_code": "en-IN", "target_language_code": language,
+                                     "model": "sarvam-translate:v1", "mode": "formal"})
+    if not data.get("translated_text"):
+        raise SpeechError("The question could not be translated.")
+    return data["translated_text"]
+
+
+def speak(text: str, language: str) -> bytes:
+    data = _post("/text-to-speech", json={"text": text[:2500], "language_code": language, "model": "bulbul:v3", "speaker": "priya", "pace": 0.9})
+    try:
+        return base64.b64decode(data["audios"][0], validate=True)
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise SpeechError("The question could not be spoken.") from None

@@ -4,8 +4,11 @@ Not an AI model. It matches complaints to a small, hand-written pack so the full
 tested without an API key. It covers a few common presentations and says so when it has nothing to offer.
 The interface always labels its output as demonstration content.
 """
-from ..clinical.textmatch import affirmed, mentioned
-from .schemas import Consideration, Differential, HistoryOutput, ProposedQuestion, ReasoningOutput
+import re
+
+from ..clinical.textmatch import affirmed, clauses, mentioned
+from .schemas import (Consideration, ConversationOutput, Differential, HistoryOutput, ListenOutput, PatientHistoryOutput, Point,
+                      ProposedQuestion, ReasoningOutput, VisitSummary)
 
 FEVER, COUGH = r"fever\w*|febrile|pyrexia", r"cough\w*"
 BREATH = r"breathless\w*|short(?:ness)? of breath|dyspn(?:o)?ea|breathing"
@@ -110,7 +113,16 @@ TESTS = [
     (r"chest (?:pain|tightness|pressure|heaviness|discomfort)", "12-lead ECG", "Needed early when chest pain is recorded."),
     (r"dysuria|burning (?:urination|micturition)|urinary", "Urine routine and culture", "Confirms infection and guides treatment."),
 ]
+SYMPTOMS = (r"pain\w*|ache\w*|vomit\w*|nausea|rash|dizz\w*|weak\w*|tired\w*|fatigue|swelling|bleed\w*|blood|chills|sweat\w*|"
+            r"weight loss|breathless\w*|short(?:ness)? of breath|sore throat|cold|numb\w*|itch\w*|palpitation\w*|sleep\w*|stiff\w*|appetite")
+BACKGROUND = (r"diabet\w*|sugar|hypertens\w*|blood pressure|asthma|thyroid|\btb\b|tubercul\w*|allerg\w*|tablet\w*|medicine\w*|smok\w*|"
+              r"tobacco|alcohol|surgery|operation|mother|father|family")
 DAYS = {"hours": 1 / 24, "days": 1, "weeks": 7, "months": 30, "years": 365}
+
+
+def statements(transcript: str) -> str:
+    """Leaves out questions: "Any chest pain?" is not a symptom."""
+    return " ".join(s for s in re.split(r"(?<=[.?!])\s+|\n", transcript) if s.strip() and not s.strip().endswith("?"))
 
 
 def _case_text(ctx: dict) -> str:
@@ -126,7 +138,52 @@ class BuiltinProvider:
     model = "demonstration-pack-1"
 
     def run(self, task, context, passages, schema, request_id):
-        return self._history(context) if task == "history" else self._reasoning(context, passages)
+        return {"history": lambda: self._history(context), "reasoning": lambda: self._reasoning(context, passages),
+                "listen": lambda: self._listen(context), "conversation": lambda: self._conversation(context),
+                "patient": lambda: self._patient(context)}[task]()
+
+    def _listen(self, ctx) -> ListenOutput:
+        heard = ctx.get("transcript", "")
+        said = statements(heard)
+        case = _case_text(ctx) + "\n" + said
+        everything = case + "\n" + heard + "\n" + "\n".join(ctx["long_term_conditions"])
+        asked = {q.lower() for q in ctx.get("already_proposed_questions", [])}
+        pool = [q for trigger, group in QUESTIONS if affirmed(case, trigger) for q in group] + GENERAL
+        questions = [ProposedQuestion(text=q, reason=why) for covered, q, why in pool if q.lower() not in asked and not mentioned(everything, covered)]
+        thoughts = [Point(text=f"Consider {name[0].lower() + name[1:] if name[1:2].islower() else name}", reason=why)
+                    for needs, name, why, *_ in CONDITIONS if all(affirmed(case, n) for n in needs)]
+        return ListenOutput(questions=questions[:5], warning_signs=[], considerations=thoughts[:4])
+
+    def _conversation(self, ctx) -> ConversationOutput:
+        heard = ctx.get("transcript", "")
+        parts = clauses(statements(heard))
+        terms = "|".join(f"(?:{p})" for p in (SYMPTOMS, *(trigger for trigger, _ in QUESTIONS)))
+        pick = lambda test: list(dict.fromkeys(c[0].upper() + c[1:] for c in parts if mentioned(c, terms) and test(affirmed(c, terms))))[:12]  # noqa: E731
+        symptoms, denied = pick(bool), pick(lambda hit: not hit)
+        return ConversationOutput(
+            summary=f"Demonstration summary, picked out by keywords from {len([x for x in heard.splitlines() if x.strip()])} transcript lines. "
+                    + ("Mentioned: " + "; ".join(s.lower() for s in symptoms[:5]) + "." if symptoms else "No known symptom words were found."),
+            symptoms=symptoms, denied=denied,
+            background=list(dict.fromkeys(c for c in parts if mentioned(c, BACKGROUND)))[:8], advice=[],
+            unclear=["This is not an AI summary. Read the transcript and correct this text yourself."])
+
+    def _patient(self, ctx) -> PatientHistoryOutput:
+        visits = ctx["visits_oldest_first"][::-1]
+        done = [v for v in visits if v["status"] == "finalized"]
+        who = f"{ctx['age_years']}-year-old" if isinstance(ctx["age_years"], int) else "Patient of unrecorded age"
+        sex = f" {ctx['sex']}" if ctx["sex"] in ("male", "female") else ""
+        allergies = ctx["allergies"] if isinstance(ctx["allergies"], list) else []
+        check = [f"{v['date']}: consultation is unfinished" for v in visits if v["status"] != "finalized"]
+        if not allergies and ctx["allergies"] != "status: none_known":
+            check.append("Allergies have not been recorded")
+        return PatientHistoryOutput(
+            overview=f"{who}{sex} with {len(visits)} recorded "
+                     f"visit{'s' if len(visits) != 1 else ''}. "
+                     + (f"Last diagnosis, on {done[0]['date']}: {done[0]['doctor_diagnosis']}." if done else "No finalized visit yet."),
+            problems=ctx["long_term_conditions"], medicines_and_allergies=[*ctx["medicines"], *(f"Allergy: {a}" for a in allergies)],
+            visits=[VisitSummary(date=v["date"], text=f"{v['complaint']}. Diagnosis: {v['doctor_diagnosis']}"
+                                 + (f". Prescribed: {', '.join(v['medicines_prescribed'])}" if v["medicines_prescribed"] else "")) for v in visits],
+            results=ctx["reviewed_lab_results"][-15:], to_check=check)
 
     def _history(self, ctx) -> HistoryOutput:
         text = _case_text(ctx) + "\n" + "\n".join(ctx["long_term_conditions"])

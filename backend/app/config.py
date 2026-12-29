@@ -23,6 +23,7 @@ class Settings(BaseSettings):
 
     require_mfa: bool = False  # always on in production
     session_idle_minutes: int = 30
+    open_registration: bool | None = None  # doctors may register a new clinic; off in production unless set
     session_max_hours: int = 12
 
     # AI provider: builtin (no key, demonstration content) | sarvam | anthropic
@@ -30,6 +31,7 @@ class Settings(BaseSettings):
     ai_timeout_seconds: float = 60
     sarvam_api_key: str = ""
     sarvam_model: str = "sarvam-105b"
+    sarvam_speech_model: str = "saaras:v4"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-opus-5-6"
 
@@ -49,6 +51,10 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def registration_open(self) -> bool:
+        return not self.is_production if self.open_registration is None else self.open_registration
 
     @property
     def mfa_required(self) -> bool:

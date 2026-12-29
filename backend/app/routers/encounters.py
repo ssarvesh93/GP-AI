@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..ai.gateway import run_task
 from ..audit import record
 from ..clinical import drugs, notes
+from ..clinical.conversation import current_summary
 from ..db import utcnow
 from ..messaging import TEMPLATE, TEMPLATE_VERSION, clinic_today, deliver, reminder_text
 from ..models import (AIInteraction, ClinicalNote, Condition, Document, Encounter, EncounterVersion, HistoryQuestion, LabResult,
@@ -413,7 +414,8 @@ def finalize(encounter_id: str, cur: Current = Depends(doctor), db: Session = De
     number = len(rows(db, EncounterVersion, EncounterVersion.encounter_id == enc.id)) + 1
     snap = workspace(db, enc)
     keep = ("encounter", "vitals", "alerts", "questions", "orders", "medication_check", "notes", "labs", "allergies", "medications", "conditions")
-    db.add(EncounterVersion(encounter_id=enc.id, number=number, snapshot={k: snap[k] for k in keep}, reason=enc.amendment_reason,
+    talk = current_summary(db, enc.id)
+    db.add(EncounterVersion(encounter_id=enc.id, number=number, snapshot={k: snap[k] for k in keep} | {"conversation_summary": dump(talk) if talk else None}, reason=enc.amendment_reason,
                             author_id=cur.user.id))
     record(db, "encounter.finalize", user=cur.user, entity="encounter", entity_id=enc.id, detail={"version": number})
     return _done(db, enc)

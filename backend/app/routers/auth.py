@@ -8,12 +8,13 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ..audit import record
+from ..clinics import add_clinic
 from ..config import get_settings
 from ..crypto import sha256
 from ..db import utcnow
 from ..messaging import send_account_link
 from ..models import AccountToken, Clinic, LoginSession, Membership, User
-from ..schemas import ChangePassword, ForgotPassword, Login, MfaCode, SetPassword
+from ..schemas import ChangePassword, ForgotPassword, Login, MfaCode, RegisterDoctor, SetPassword
 from ..security import COOKIE, Current, check_password, get_db, hash_password, issue_link, signed_in, validate_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -38,7 +39,8 @@ def me_payload(cur: Current) -> dict:
     return {
         "user": {"id": cur.user.id, "name": cur.user.name, "email": cur.user.email, "mfa_enabled": cur.user.mfa_enabled},
         "roles": sorted(cur.roles),
-        "registration": {"number": cur.membership.registration_no, "verified": cur.membership.registration_verified},
+        "registration": {"number": cur.membership.registration_no, "verified": cur.membership.registration_verified,
+                         "council": cur.membership.council, "qualification": cur.membership.qualification, "specialty": cur.membership.specialty},
         "clinic": {"id": cur.clinic.id, "name": cur.clinic.name, "timezone": cur.clinic.timezone,
                    "address": cur.clinic.address, "phone": cur.clinic.phone,
                    "privacy_notice_version": cur.clinic.privacy_notice_version},
@@ -49,9 +51,44 @@ def me_payload(cur: Current) -> dict:
     }
 
 
+def _open_session(db: Session, request: Request, response: Response, user: User, clinic_id: str) -> None:
+    cfg, token = get_settings(), secrets.token_urlsafe(32)
+    db.add(LoginSession(token_hash=sha256(token), user_id=user.id, clinic_id=clinic_id,
+                        expires_at=utcnow() + timedelta(hours=cfg.session_max_hours),
+                        device=request.headers.get("user-agent", "")[:200]))
+    response.set_cookie(COOKIE, token, max_age=cfg.session_max_hours * 3600, httponly=True, samesite="strict",
+                        secure=cfg.is_production, path="/")
+
+
+@router.get("/registration")
+def registration():
+    return {"open": get_settings().registration_open}
+
+
+@router.post("/register", status_code=201)
+def register(body: RegisterDoctor, request: Request, response: Response, db: Session = Depends(get_db)):
+    """A doctor opens an account with a new, empty clinic. Joining an existing clinic needs an invitation from it."""
+    if not get_settings().registration_open:
+        raise HTTPException(403, "New registrations are closed. Ask your clinic administrator for an invitation.")
+    if db.scalar(select(User.id).where(User.email == body.email)):
+        raise HTTPException(409, "An account with this email already exists. Sign in, or reset your password.")
+    user = User(email=body.email, name=body.name)
+    validate_password(body.password, user)
+    user.password_hash = hash_password(body.password)
+    clinic = add_clinic(db, body.clinic_name, actor="Doctor registration", address=body.clinic_address, phone=body.phone)
+    db.add(user)
+    db.flush()
+    db.add(Membership(user_id=user.id, clinic_id=clinic.id, roles=["admin", "doctor"], registration_no=body.registration_no,
+                      council=body.council, qualification=body.qualification, specialty=body.specialty))
+    _open_session(db, request, response, user, clinic.id)
+    record(db, "auth.register", user=user, clinic_id=clinic.id, entity="user", entity_id=user.id)
+    db.commit()
+    return {"step": "done"}
+
+
 @router.post("/login")
 def login(body: Login, request: Request, response: Response, db: Session = Depends(get_db)):
-    cfg, now = get_settings(), utcnow()
+    now = utcnow()
     user = db.scalar(select(User).where(User.email == body.email))
     memberships = list(db.scalars(select(Membership).where(
         Membership.user_id == user.id, Membership.active.is_(True)).order_by(Membership.created_at))) if user else []
@@ -94,15 +131,10 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
     else:
         member = memberships[0]
 
-    token = secrets.token_urlsafe(32)
     user.failed_logins, user.locked_until = 0, None
-    db.add(LoginSession(token_hash=sha256(token), user_id=user.id, clinic_id=member.clinic_id,
-                        expires_at=now + timedelta(hours=cfg.session_max_hours),
-                        device=request.headers.get("user-agent", "")[:200]))
+    _open_session(db, request, response, user, member.clinic_id)
     record(db, "auth.login", clinic_id=member.clinic_id, user=user, detail={"mfa": user.mfa_enabled})
     db.commit()
-    response.set_cookie(COOKIE, token, max_age=cfg.session_max_hours * 3600, httponly=True, samesite="strict",
-                        secure=cfg.is_production, path="/")
     return {"step": "done"}
 
 

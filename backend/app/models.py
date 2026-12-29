@@ -57,6 +57,9 @@ class Membership(IdMixin, Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     registration_no: Mapped[str] = mapped_column(String(80), default="")
     registration_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    council: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    qualification: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    specialty: Mapped[str] = mapped_column(String(120), default="", server_default="")
 
 
 class LoginSession(IdMixin, Base):
@@ -288,6 +291,59 @@ class KnowledgeSource(IdMixin, ClinicOwned, Base):
     approved: Mapped[bool] = mapped_column(Boolean, default=False)  # approved by the clinical lead
     keywords: Mapped[str] = mapped_column(Text, default="")
     content: Mapped[str] = mapped_column(Text)
+
+
+# --- Recorded conversations ----------------------------------------------------------
+
+class Recording(IdMixin, ClinicOwned, Base):
+    """One stretch of recorded conversation. It cannot start without the patient's agreement."""
+    __tablename__ = "recordings"
+    encounter_id: Mapped[str] = mapped_column(ForeignKey("encounters.id"), index=True)
+    patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
+    status: Mapped[str] = mapped_column(String(12), default="recording")  # recording | stopped | deleted
+    language: Mapped[str] = mapped_column(String(10), default="unknown")
+    started_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    stopped_at: Mapped[datetime | None]
+    deleted_reason: Mapped[str] = mapped_column(String(500), default="")
+
+
+class RecordingPart(IdMixin, ClinicOwned, Base):
+    """A few seconds of audio, saved as soon as it is spoken, or a line the doctor typed."""
+    __tablename__ = "recording_parts"
+    __table_args__ = (UniqueConstraint("recording_id", "seq"),)
+    recording_id: Mapped[str] = mapped_column(ForeignKey("recordings.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    storage_key: Mapped[str | None] = mapped_column(String(80))  # empty for a typed line
+    checksum: Mapped[str] = mapped_column(String(64), default="")
+    seconds: Mapped[float] = mapped_column(Float, default=0)
+    text: Mapped[str | None] = mapped_column(EncryptedText)  # in English
+    language: Mapped[str] = mapped_column(String(10), default="")
+    status: Mapped[str] = mapped_column(String(12), default="waiting")  # waiting | done | silent | failed
+    error: Mapped[str] = mapped_column(String(300), default="")
+
+
+class ConversationSummary(IdMixin, ClinicOwned, Base):
+    __tablename__ = "conversation_summaries"
+    encounter_id: Mapped[str] = mapped_column(ForeignKey("encounters.id"), index=True)
+    patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
+    interaction_id: Mapped[str] = mapped_column(ForeignKey("ai_interactions.id"))
+    content: Mapped[dict[str, str]] = mapped_column(JSONText)
+    transcript_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(12), default="draft")  # draft | approved | replaced
+    edited: Mapped[bool] = mapped_column(Boolean, default=False)
+    reviewed_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None]
+
+
+class PatientSummary(IdMixin, ClinicOwned, Base):
+    """Summary of the whole record. A new row is added each time, so earlier ones are kept."""
+    __tablename__ = "patient_summaries"
+    patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
+    interaction_id: Mapped[str] = mapped_column(ForeignKey("ai_interactions.id"))
+    content: Mapped[dict[str, Any]] = mapped_column(JSONText)
+    record_hash: Mapped[str] = mapped_column(String(64))  # the exact record summarised
+    reviewed_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None]
 
 
 # --- Investigations, medication orders, documents ------------------------------------

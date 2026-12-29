@@ -1,6 +1,5 @@
 """Command-line tasks. Run from the backend folder: python -m app.manage <command>"""
 import argparse
-import json
 import shutil
 import sqlite3
 import sys
@@ -12,29 +11,17 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
 
 from .audit import record
+from .clinics import add_clinic
 from .config import BACKEND_DIR, get_settings
-from .db import SessionLocal, set_clinic
-from .models import Clinic, KnowledgeSource, Membership, Subscription, User
+from .db import SessionLocal
+from .models import Clinic, Membership, User
 from .security import issue_link
 
 
 def migrate() -> None:
     command.upgrade(Config(str(BACKEND_DIR / "alembic.ini")), "head")
-
-
-def add_clinic(db: Session, name: str, **details) -> Clinic:
-    clinic = Clinic(name=name, **details)
-    db.add(clinic)
-    db.flush()
-    set_clinic(db, clinic.id)
-    db.add(Subscription(clinic_id=clinic.id))
-    for k in json.loads((Path(__file__).parent / "data" / "knowledge.json").read_text(encoding="utf-8")):
-        db.add(KnowledgeSource(**k))
-    record(db, "clinic.create", actor="Setup command", entity="clinic", entity_id=clinic.id)
-    return clinic
 
 
 def create_clinic(args) -> None:
@@ -52,6 +39,20 @@ def create_clinic(args) -> None:
         db.commit()
     print(f"Created {args.name}.")
     print(f"Open this link within 72 hours to set the password:\n  {link}" if link else "Sign in with your existing password.")
+
+
+def verify_doctor(args) -> None:
+    """For the person who runs GP-AI, after checking the number with the medical council."""
+    with SessionLocal() as db:
+        found = db.scalars(select(Membership).join(User, User.id == Membership.user_id)
+                           .where(User.email == args.email.strip().lower(), Membership.registration_no != "")).all()
+        if not found:
+            sys.exit("No doctor with that email has a registration number.")
+        for m in found:
+            m.registration_verified = True
+            record(db, "user.registration_checked", actor="Setup command", clinic_id=m.clinic_id, entity="user", entity_id=m.user_id)
+        db.commit()
+    print("Registration marked as checked.")
 
 
 def _paths():
@@ -129,6 +130,9 @@ def main() -> None:
     c.add_argument("--email", required=True)
     c.add_argument("--doctor", action="store_true", help="the administrator also sees patients")
     c.set_defaults(run=create_clinic)
+    v = sub.add_parser("verify-doctor", help="mark a doctor's registration number as checked with the medical council")
+    v.add_argument("--email", required=True)
+    v.set_defaults(run=verify_doctor)
     sub.add_parser("backup", help="save the local database and reports to backend/backups").set_defaults(run=backup)
     r = sub.add_parser("restore", help="replace local data with a backup (stop the app first)")
     r.add_argument("file")

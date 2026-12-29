@@ -1,7 +1,7 @@
 """Versioned prompts. Raise PROMPT_VERSION whenever the wording changes, then rerun the clinical scenario tests."""
 import json
 
-PROMPT_VERSION = "1.0"
+PROMPT_VERSION = "1.1"
 
 SYSTEM = """You support a qualified doctor in an outpatient clinic in India. The doctor reviews everything you write \
 and makes every decision. Your output is a draft, not a diagnosis or an order.
@@ -27,7 +27,38 @@ raise it. Under "supporting" and "against", quote only recorded findings.
 Never cite a source that was not supplied.
 - If there is too little to reason from, set sufficient_information to false and return few or no differentials."""
 
-TASKS = {"history": HISTORY, "reasoning": REASONING}
+HEARD = """The transcript was made by speech recognition and translated into English. It can contain errors, and it does not \
+say who is speaking. Work out the speaker only when the words make it clear. A question from the doctor is not a symptom: \
+"Any chest pain?" does not mean the patient has chest pain. When a word looks misheard, especially a medicine, a dose or a \
+number, say it needs checking instead of guessing."""
+
+LISTEN = f"""You are listening to a consultation that is still going on. Help the doctor with what to ask or think about next.
+
+{HEARD}
+
+- questions: up to 5, most useful first. Skip anything already discussed, recorded or asked. Each must be suitable to read \
+aloud to the patient, ask one thing, and not reveal a suspected diagnosis.
+- considerations: up to 4 short points.
+- warning_signs: only what was said by the patient or recorded. Use an empty list when there are none.
+Leave a list empty rather than filling it with weak points."""
+
+CONVERSATION = f"""Summarise this finished consultation for the medical record.
+
+{HEARD}
+
+Include only what was said. Do not add a diagnosis, advice or a normal finding that nobody stated. Keep the patient's own \
+timing and numbers. Put anything doubtful under "unclear"."""
+
+PATIENT = """Summarise this patient's whole record for a doctor who is about to see them.
+
+- overview: three to five sentences on who this is, the main problems and where things stand.
+- problems: each ongoing or important past problem with its dates and current state.
+- visits: one line for each visit, newest first, with its date.
+- results: important results and how they changed, with dates.
+- to_check: contradictions, gaps, unverified or unfinished entries, and follow-up that does not seem to have happened.
+Use only what is recorded. Visits marked unfinished are not confirmed, so say so."""
+
+TASKS = {"history": HISTORY, "reasoning": REASONING, "listen": LISTEN, "conversation": CONVERSATION, "patient": PATIENT}
 
 
 def user_prompt(task: str, context: dict, passages: list[dict]) -> str:

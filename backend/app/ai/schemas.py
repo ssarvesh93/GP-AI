@@ -5,6 +5,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+def _no_percentages(*texts: str) -> None:
+    # SRS FR-CR-006: an uncalibrated percentage must never look like a validated probability.
+    if re.search(r"\d\s*%\s*(?:confiden|probab|likel|chance|certain)|(?:confidence|probability|likelihood|chance)"
+                 r"\s*(?:of|is|:|=)?\s*\d+(?:\.\d+)?\s*%", " ".join(texts), re.I):
+        raise ValueError("Output contains an uncalibrated confidence percentage")
+
+
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -46,12 +53,50 @@ class ReasoningOutput(Strict):
     limitations: str
 
     @model_validator(mode="after")
-    def _no_confidence_percentages(self):
-        # SRS FR-CR-006: an uncalibrated percentage must never look like a validated probability.
-        text = " ".join([self.uncertainty, self.problem_representation, *(d.rationale for d in self.differentials)])
-        if re.search(r"\d\s*%\s*(?:confiden|probab|likel|chance|certain)|(?:confidence|probability|likelihood|chance)"
-                     r"\s*(?:of|is|:|=)?\s*\d+(?:\.\d+)?\s*%", text, re.I):
-            raise ValueError("Output contains an uncalibrated confidence percentage")
+    def _check(self):
+        _no_percentages(self.uncertainty, self.problem_representation, *(d.rationale for d in self.differentials))
         if len(self.differentials) > 8 or len(self.investigations) > 8:
             raise ValueError("Output is longer than a doctor can usefully review")
         return self
+
+
+class Point(Strict):
+    text: str
+    reason: str = Field(description="What was said or recorded that led to this.")
+
+
+class ListenOutput(Strict):
+    """Suggestions for the doctor while the conversation is going on."""
+    warning_signs: list[Point] = Field(description="Only warning features that were actually said or recorded.")
+    questions: list[ProposedQuestion]
+    considerations: list[Point] = Field(description="Conditions or checks the doctor may want to think about.")
+
+    @model_validator(mode="after")
+    def _check(self):
+        _no_percentages(*(p.text + " " + p.reason for p in [*self.warning_signs, *self.considerations]))
+        if len(self.questions) > 8 or len(self.considerations) > 8 or len(self.warning_signs) > 8:
+            raise ValueError("Output is longer than a doctor can usefully review")
+        return self
+
+
+class ConversationOutput(Strict):
+    summary: str = Field(description="Three to six sentences a doctor can read in seconds.")
+    symptoms: list[str] = Field(description="Symptoms the patient reported, with timing when it was said.")
+    denied: list[str] = Field(description="Symptoms the patient clearly said they do not have.")
+    background: list[str] = Field(description="Past illness, medicines, allergies, family or social details that were mentioned.")
+    advice: list[str] = Field(description="Findings, advice and plans the doctor stated.")
+    unclear: list[str] = Field(description="Anything contradictory, inaudible or uncertain that the doctor should check.")
+
+
+class VisitSummary(Strict):
+    date: str
+    text: str
+
+
+class PatientHistoryOutput(Strict):
+    overview: str
+    problems: list[str]
+    medicines_and_allergies: list[str]
+    visits: list[VisitSummary]
+    results: list[str]
+    to_check: list[str] = Field(description="Gaps, contradictions, overdue follow-up and unverified items.")

@@ -14,7 +14,7 @@ from ..clinical.fhir import patient_bundle
 from ..config import get_settings
 from ..db import engine, utcnow
 from ..messaging import send_account_link
-from ..models import (AIInteraction, AuditEvent, Clinic, Incident, KnowledgeSource, LabResult, LoginSession, Membership, Message,
+from ..models import (AIInteraction, AuditEvent, Incident, KnowledgeSource, LabResult, LoginSession, Membership, Message,
                       Patient, Subscription, Suggestion, User)
 from ..schemas import (ClinicPatch, IncidentClose, IncidentIn, InviteUser, KnowledgeIn, KnowledgeStatus, MemberPatch, Reason,
                        SubscriptionPatch)
@@ -32,6 +32,7 @@ def users(cur: Current = Depends(admin), db: Session = Depends(get_db)):
                        .where(Membership.clinic_id == cur.clinic.id).order_by(User.name)).all()
     return [{"id": u.id, "name": u.name, "email": u.email, "roles": m.roles, "active": m.active, "mfa_enabled": u.mfa_enabled,
              "registration_no": m.registration_no, "registration_verified": m.registration_verified,
+             "council": m.council, "qualification": m.qualification, "specialty": m.specialty,
              "invited": u.password_hash is None} for u, m in found]
 
 
@@ -45,7 +46,8 @@ def invite(body: InviteUser, cur: Current = Depends(admin), db: Session = Depend
         user = User(email=body.email, name=body.name)
         db.add(user)
         db.flush()
-    db.add(Membership(user_id=user.id, clinic_id=cur.clinic.id, roles=sorted(set(body.roles)), registration_no=body.registration_no))
+    db.add(Membership(user_id=user.id, clinic_id=cur.clinic.id, roles=sorted(set(body.roles)), registration_no=body.registration_no,
+                      council=body.council, qualification=body.qualification, specialty=body.specialty))
     link = issue_link(db, user, "invite", hours=72) if new else None
     record(db, "user.invite", user=cur.user, entity="user", entity_id=user.id, detail={"roles": sorted(set(body.roles))})
     db.commit()
@@ -67,6 +69,8 @@ def change_user(user_id: str, body: MemberPatch, cur: Current = Depends(admin), 
     new = body.model_dump(exclude_none=True)
     if user_id == cur.user.id and (new.get("active") is False or "admin" not in new.get("roles", ["admin"])):
         raise HTTPException(409, "You cannot remove your own administrator access.")
+    if user_id == cur.user.id and new.get("registration_verified"):
+        raise HTTPException(409, "You cannot confirm your own registration. Someone else must check it.")
     if "registration_no" in new and new["registration_no"] != m.registration_no:
         m.registration_verified = False
     for k, v in new.items():

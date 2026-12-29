@@ -1,5 +1,5 @@
 """Request bodies. Limits here reject impossible values; clinical thresholds live in clinical/safety.py."""
-from datetime import date, datetime
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
@@ -22,6 +22,23 @@ class Login(Body):
     password: str = Field(max_length=200)
     code: Brief = ""
     clinic_id: str | None = None
+
+
+Detail = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
+
+
+class RegisterDoctor(Body):
+    name: Required
+    email: Email
+    password: str = Field(max_length=200)
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^(\+?[0-9][0-9 \-]{6,18})?$")] = ""
+    qualification: Detail = ""
+    specialty: Detail = ""
+    council: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    registration_no: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+    clinic_name: Required
+    clinic_address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+    declaration: Literal[True]
 
 
 class ForgotPassword(Body):
@@ -238,6 +255,9 @@ class InviteUser(Body):
     name: Required
     roles: list[Literal["admin", "doctor", "technical"]] = Field(min_length=1)
     registration_no: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
+    council: Detail = ""
+    qualification: Detail = ""
+    specialty: Detail = ""
 
 
 class MemberPatch(Body):
@@ -245,6 +265,9 @@ class MemberPatch(Body):
     active: bool | None = None
     registration_no: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
     registration_verified: bool | None = None
+    council: Detail | None = None
+    qualification: Detail | None = None
+    specialty: Detail | None = None
 
 
 class ClinicPatch(Body):
@@ -288,3 +311,36 @@ class IncidentIn(Body):
 
 class IncidentClose(Body):
     resolution: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=2000)]
+
+
+# --- Recorded conversations and summaries ------------------------------------------------
+
+LanguageCode = Annotated[str, StringConstraints(pattern=r"^(unknown|[a-z]{2,3}-IN)$")]
+
+
+class RecordingStart(Body):
+    consent: Literal[True]  # the doctor confirms that the patient agreed
+    language: LanguageCode = "unknown"
+
+
+class LineIn(Body):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class AskIn(Body):
+    interaction_id: str = Field(max_length=32)
+    indexes: list[Annotated[int, Field(ge=0, le=20)]] = Field(min_length=1, max_length=10)
+    ask_patient: bool = False
+
+
+class SpeechIn(Body):
+    language: LanguageCode = "en-IN"
+
+
+class SummaryEdit(Body):
+    content: dict[str, Long]
+    approve: bool = False
+
+
+class SummaryRequest(Body):
+    refresh: bool = False

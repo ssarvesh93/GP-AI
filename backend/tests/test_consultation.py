@@ -131,7 +131,7 @@ def test_confidence_percentages_and_false_citations_rejected():
         with pytest.raises(ValueError):
             ReasoningOutput(**base | {"uncertainty": bad})
     from app.ai.gateway import _check_references
-    out = _check_references({"investigations": [{"evidence_refs": ["K1", "K9"]}]}, [{"ref": "K1"}])
+    out = _check_references("reasoning", {"investigations": [{"evidence_refs": ["K1", "K9"]}]}, [{"ref": "K1"}])
     assert out["investigations"][0]["evidence_refs"] == ["K1"]
 
 
