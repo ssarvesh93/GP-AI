@@ -1,6 +1,6 @@
 # GP-AI
 
-A web application that helps a general physician run an outpatient consultation: history, vital signs, safety checks, clinical reasoning, reports, prescription checks, notes, patient instructions and follow-up. The doctor makes and approves every decision.
+A web application that helps a general physician run an outpatient consultation. It can listen to the conversation and suggest what to ask, and it covers history, vital signs, safety checks, clinical reasoning, reports, prescription checks, notes, patient instructions and follow-up. The doctor makes and approves every decision.
 
 > **Demonstration version. Use fictional patients only.** The safety limits, drug list and knowledge notes are examples and have not been clinically validated. See [Before real patients](docs/OPERATIONS.md#before-real-patients).
 
@@ -33,9 +33,38 @@ All use the password `clinic-demo-2026`. The people and patients are invented.
 | `admin@demo.gpai` | Doctor and administrator: users, activity record, knowledge library, system status |
 | `doctor@second.gpai` | A second clinic, which cannot see the first clinic's patients |
 
+To make your own account, choose **Register as a doctor** on the sign-in page. It opens a new, empty clinic. To add a doctor to an existing clinic, its administrator uses Admin, People, **Register a person**.
+
+### Get a newer version
+
+Stop the app, run `git pull` in the `GP-AI` folder, and start it again with the same command. Your records are kept and the database is updated for you.
+
 ### On a phone or tablet
 
-Connect it to the same Wi-Fi, then add `--lan` to the start command. The terminal shows the address to open.
+Connect it to the same Wi-Fi, then add `--lan` to the start command. The terminal shows the address to open. Browsers block the microphone there, because the address is not `https`. Use the microphone on the computer that runs the app.
+
+## Listening to a consultation
+
+1. Open a patient, start a consultation, and choose **Turn on the microphone**. Confirm that the patient agreed, then start.
+2. Talk as usual. Every few seconds the sound is saved in the patient's record and turned into English text, from English, Hindi, Marathi, Konkani and most other Indian languages.
+3. Choose **Show suggestions** when you want to read what the AI suggests. It stays hidden until then.
+4. Choose **Let the AI ask** and the app speaks that question to the patient in their language. The patient can speak or type the answer, and you confirm it.
+5. Choose **Stop recording**. A summary of the conversation is written. Correct it, then approve it.
+6. **Patient summary** shows a summary of the whole history. It is stored, and written again only when the record has changed.
+
+Speech needs a Sarvam key:
+
+1. Sign up at https://dashboard.sarvam.ai and create a key under API Keys.
+2. Open `backend/.env` in VS Code. Find these two lines and change them to:
+
+   ```
+   AI_PROVIDER=sarvam
+   SARVAM_API_KEY=your-key
+   ```
+
+3. Save, stop the app with `Ctrl+C`, and start it again.
+
+Both lines are needed. Without them the recording is still saved, you can type what was said, and saved sound can be turned into text later.
 
 ## API keys
 
@@ -43,13 +72,13 @@ The app runs without any key. Add these when you want the real service. Put them
 
 | What | Settings | Where to get it |
 | --- | --- | --- |
-| Real AI, option 1 | `AI_PROVIDER=sarvam` and `SARVAM_API_KEY` | https://dashboard.sarvam.ai |
-| Real AI, option 2 | `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` | https://platform.claude.com |
+| Real AI and speech | `AI_PROVIDER=sarvam` and `SARVAM_API_KEY` | https://dashboard.sarvam.ai |
+| Claude for the text work | `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. Speech still needs `SARVAM_API_KEY`. | https://platform.claude.com |
 | Sending email | `MESSAGING_MODE=live` and the `SMTP_` settings | Your email provider |
 
 SMS and WhatsApp sending, a licensed drug database and ABHA (ABDM) need a contract or registration first, then a small connector. Until then the app says clearly that they are not connected.
 
-With a real AI key, age, sex and the clinical record are sent to that provider. The app removes the patient's name, contact details and ID numbers it recognises, but free text can still contain something identifying. The Claude model used here requires 30-day data retention by the provider.
+With a real AI key, age, sex and the clinical record are sent to that provider. The app removes the patient's name, contact details and ID numbers it recognises, but free text can still contain something identifying. While the microphone is on, the sound itself goes to Sarvam, including the patient's voice and any name spoken aloud. The Claude model used here requires 30-day data retention by the provider.
 
 ## What is inside
 

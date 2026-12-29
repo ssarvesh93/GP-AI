@@ -4,17 +4,21 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { IncidentButton } from "@/components/incident-button";
+import { HistorySummaryButton } from "@/components/history-summary";
 import { LabReview } from "@/components/lab-review";
 import { Button, Loading, Notice, Spinner, StatusTag } from "@/components/ui";
 import { AssessmentStep } from "@/components/workspace/assessment-step";
 import { ExamStep } from "@/components/workspace/exam-step";
 import { HistoryStep } from "@/components/workspace/history-step";
+import { ListeningChip, ListeningPanel } from "@/components/workspace/listening-panel";
 import { MedicineStep } from "@/components/workspace/medicine-step";
+import { PatientQuestions } from "@/components/workspace/patient-questions";
 import { PlanStep } from "@/components/workspace/plan-step";
 import { SafetyPanel } from "@/components/workspace/safety-panel";
 import { SignOffStep } from "@/components/workspace/sign-off-step";
 import { person, shortDate } from "@/lib/format";
 import type { Workspace } from "@/lib/types";
+import { useListening } from "@/lib/use-listening";
 import { useWorkspace } from "@/lib/use-workspace";
 
 const STEPS = [
@@ -35,6 +39,7 @@ function SaveState({ w }: { w: ReturnType<typeof useWorkspace> }) {
 export default function Consultation() {
   const { id } = useParams<{ id: string }>();
   const w = useWorkspace(id);
+  const listen = useListening(id, w);
   const [step, setStep] = useState("history");
   const bar = useRef<HTMLDivElement>(null);
   const status = w.ws?.encounter.status;
@@ -59,8 +64,8 @@ export default function Consultation() {
       <title>{`${p.name}, consultation | GP-AI`}</title>
       <div className="strip"><div className="inner">
         <div className="row between">
-          <div className="row"><h1><Link href={`/patients/${p.id}`} style={{ color: "inherit", textDecoration: "none" }}>{p.name}</Link></h1><span className="muted small">{person(p)}</span><span className="muted small extra">{p.local_id}, {shortDate(ws.encounter.created_at)}, {ws.encounter.doctor_name}</span></div>
-          <div className="row"><SaveState w={w} /><StatusTag status={ws.encounter.status} /></div>
+          <div className="row"><h1><Link href={`/patients/${p.id}`} style={{ color: "inherit", textDecoration: "none" }}>{p.name}</Link></h1><span className="muted small">{person(p)}</span><HistorySummaryButton patientId={p.id} /><span className="muted small extra">{p.local_id}, {shortDate(ws.encounter.created_at)}, {ws.encounter.doctor_name}</span></div>
+          <div className="row"><ListeningChip listen={listen} /><SaveState w={w} /><StatusTag status={ws.encounter.status} /></div>
         </div>
         <div className="row small" style={{ gap: 6 }}>
           {ws.allergies.length > 0 ? <span className="tag red" style={{ whiteSpace: "normal" }}><AlertTriangle size={13} aria-hidden />Allergies: {ws.allergies.map((a) => a.substance).join(", ")}</span>
@@ -73,6 +78,7 @@ export default function Consultation() {
       <div className="page" style={{ marginTop: 20 }}>
         {w.state === "conflict" && <Notice tone="red" role="alert"><p><strong>Your latest typing is not saved.</strong> {w.error}</p><div className="row" style={{ marginTop: 8 }}><Button small onClick={() => w.resolveConflict(true)}>Keep my text and save it</Button><Button small onClick={() => w.resolveConflict(false)}>Discard my unsaved text</Button></div></Notice>}
         {ws.encounter.status === "under_review" && step !== "signoff" && <Notice>This consultation is in review, so these fields are locked. <button className="btn quiet small" onClick={() => go("signoff")}>Go to sign off</button></Notice>}
+        <ListeningPanel listen={listen} w={w} ws={ws} locked={locked} />
         <div className="consult">
           <div className="stack loose" role="tabpanel" id="step" aria-labelledby={`tab-${step}`}>
             {step === "history" && <HistoryStep {...props} />}
@@ -87,6 +93,7 @@ export default function Consultation() {
           <aside><SafetyPanel ws={ws} w={w} /></aside>
         </div>
       </div>
+      {ws.encounter.question_mode && !locked && <PatientQuestions ws={ws} w={w} listen={listen} />}
     </>
   );
 }

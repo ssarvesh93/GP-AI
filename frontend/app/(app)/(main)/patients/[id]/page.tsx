@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { EntryDialog, type EntryKind, FORMS } from "@/components/history-entry";
+import { HistorySummaryCard } from "@/components/history-summary";
 import { LabReview } from "@/components/lab-review";
 import { PatientForm } from "@/components/patient-form";
 import { useStartConsultation } from "@/components/patient-search";
@@ -71,6 +72,7 @@ export default function PatientProfile() {
 
       {tab === "overview" && <div className="columns">
         <div className="stack loose">
+          {data.encounters.length > 0 && <HistorySummaryCard patientId={p.id} />}
           <section className="sheet"><header><h2>Consultations</h2></header>
             {data.encounters.length === 0 ? <p className="empty">No consultations yet.</p> : <ul className="lines">{data.encounters.map((e) => (
               <li key={e.id}><Link className="person" href={`/encounters/${e.id}`}><span><strong>{e.complaint || "No complaint entered"}</strong><br /><span className="small">{e.assessment || "No diagnosis recorded yet"}</span><br /><span className="muted small">{dateTime(e.created_at)}, {e.doctor_name}{e.follow_up_date && `, follow-up ${day(e.follow_up_date)}`}</span></span><StatusTag status={e.status} /></Link></li>))}</ul>}
@@ -102,7 +104,7 @@ export default function PatientProfile() {
           <section className="sheet stack"><h2>Privacy</h2>
             {notice?.status === "acknowledged" ? <p>Privacy notice version {notice.notice_version} was given on {shortDate(notice.created_at)}.</p> : <Notice tone="amber">The privacy notice has not been recorded as given.</Notice>}
             {(notice?.status !== "acknowledged" || notice.notice_version !== me.clinic.privacy_notice_version) && <Button onClick={async () => { try { await api(`/patients/${p.id}/privacy-notice`, { method: "POST" }); await load(); toast("Recorded."); } catch (e) { toast(errorText(e), true); } }}>Record that version {me.clinic.privacy_notice_version} was given</Button>}
-            <ul className="small">{data.privacy.filter((r) => r.kind !== "clinic_notice").map((r) => <li key={r.id}>{CHANNELS[r.detail as keyof typeof CHANNELS]} reminders {r.status} on {shortDate(r.created_at)}</li>)}</ul>
+            <ul className="small">{data.privacy.filter((r) => r.kind !== "clinic_notice").map((r) => <li key={r.id}>{r.kind === "recording_agreement" ? (r.status === "granted" ? "Agreed to a recording" : "Recording deleted") : `${CHANNELS[r.detail as keyof typeof CHANNELS]} reminders ${r.status}`} on {shortDate(r.created_at)}</li>)}</ul>
           </section>
           <section className="sheet stack"><h2>Export</h2><p className="small">Download this record in a structured health-data format (FHIR). The file is not encrypted, so store it safely.</p>
             <Button icon={<Download size={17} aria-hidden />} onClick={async () => { try { download(`${p.local_id}.json`, await api(`/patients/${p.id}/export`)); } catch (e) { toast(errorText(e), true); } }}>Download record</Button></section>

@@ -7,6 +7,8 @@ Work is saved to GitHub in small, tested steps. Each checkpoint has its own bran
 | `checkpoint/1-backend` | Backend for milestones 1 to 6 with its tests | Done |
 | `checkpoint/2-frontend` | Doctor interface, milestone 7 | Done |
 | `checkpoint/3-release` | Browser walkthrough and run guide, milestone 8 | Done |
+| `checkpoint/4-listening-backend` | Server side of doctor registration, recording, suggestions and summaries, with its tests | Done |
+| `checkpoint/5-listening` | Screens for the same, milestones 9 to 12 | Done |
 
 To return to a checkpoint: `git checkout checkpoint/1-backend`. To come back: `git checkout main`.
 

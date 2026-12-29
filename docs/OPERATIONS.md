@@ -12,6 +12,26 @@ python -m app.manage create-clinic --name "My Clinic" --owner "Full Name" --emai
 
 Start the app and open the link it printed to set your password.
 
+Or choose **Register as a doctor** on the sign-in page.
+
+## Doctors' registrations
+
+A new doctor's medical registration is shown as not checked. An administrator confirms it in Admin, People, after looking it up with the medical council. Nobody can confirm their own. When a clinic has only one doctor, whoever runs the installation confirms it:
+
+```
+python -m app.manage verify-doctor --email doctor@example.com
+```
+
+`OPEN_REGISTRATION=false` closes the public registration page.
+
+## Recordings
+
+- Sound is stored encrypted in `backend/storage/`, about 155 MB for each hour, and is included in backups.
+- Recording starts only after the doctor confirms that the patient agreed. That confirmation is stored in the patient's privacy record.
+- A doctor can delete a recording. Its sound, text and conversation summary are removed. Text the doctor wrote, answers the patient gave, versions already finalized, and older backups are not changed.
+- With a Sarvam key, the sound is sent to Sarvam. Before real patients, check its data retention and training settings in the Sarvam dashboard, and its agreement.
+- The text does not say who spoke, so the AI can mix up the doctor and the patient. That is why every summary needs approval.
+
 ## Start again with fresh demo data
 
 Stop the app, delete `backend/gpai.db` and `backend/storage/`, and start it again. This removes every local record.
@@ -43,6 +63,8 @@ Set `DATABASE_URL` in `backend/.env` and run `python -m app.manage migrate`. Bac
 | Port 3000 or 8000 is already in use | Close the other GP-AI window, then start again. |
 | `py` or `python3` is not found | Reinstall Python. On Windows, tick "Add python.exe to PATH". |
 | An AI review did not finish | Check the key and `AI_PROVIDER` in `backend/.env`, then restart. The rest of the consultation keeps working. |
+| The microphone is blocked | Allow it from the icon beside the web address. Open the app at `http://localhost:3000`, not at the network address. |
+| "Not been turned into text" | The sound is safe. Check the key, the credit in your Sarvam account and the internet, then choose Turn it into text. |
 | Forgotten password | An administrator opens Admin, People, Reset password and shares the link. |
 
 ## Before real patients
@@ -57,6 +79,6 @@ This version is a working first release, not a cleared clinical product. Complet
 6. An independent security test is done and its findings are fixed.
 7. A supervised pilot runs with a clear way to report and stop unsafe behaviour.
 
-## Not in version 1
+## Not included yet
 
-Voice, scanned report reading (OCR), ABDM connection, SMS and WhatsApp delivery, online payment, and languages other than English. These belong to later versions in the requirements document.
+Telling speakers apart in a recording, scanned report reading (OCR), ABDM connection, SMS and WhatsApp delivery, online payment, and screens in languages other than English. These belong to later versions in the requirements document.

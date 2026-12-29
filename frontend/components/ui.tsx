@@ -91,7 +91,7 @@ export function Dialog({ title, onClose, children, large }: { title: string; onC
   return (
     <dialog ref={ref} className={large ? "large" : ""} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <div>
-        <div className="row between"><h2 id={id}>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
+        <div className="row between" style={{ flexWrap: "nowrap" }}><h2 id={id}>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
         {children}
       </div>
     </dialog>

@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import Link from "next/link";
+import { type FormEvent, useEffect, useState } from "react";
 import { Button, Notice, TextField } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 
@@ -16,6 +17,8 @@ export default function Login() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { api<{ open: boolean }>("/auth/registration", { quiet: true }).then((r) => setOpen(r.open)).catch(() => {}); }, []);
 
   async function signIn(clinic_id?: string) {
     setBusy(true); setError("");
@@ -54,6 +57,7 @@ export default function Login() {
         {message && <Notice tone="green" role="status">{message} During local development, the link appears in the backend terminal.</Notice>}
         {step?.step !== "clinic" && <Button type="submit" kind="primary" busy={busy}>{forgot ? "Send reset link" : step ? "Continue" : "Sign in"}</Button>}
         <Button kind="quiet" onClick={() => { setForgot(!forgot && !step); setStep(null); setCode(""); setError(""); setMessage(""); }}>{forgot || step ? "Back to sign in" : "Forgot your password?"}</Button>
+        {open && !step && !forgot && <p className="new-here">New to GP-AI? <Link href="/register">Register as a doctor</Link></p>}
       </form>
     </main>
   );

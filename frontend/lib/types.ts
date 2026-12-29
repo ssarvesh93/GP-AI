@@ -5,7 +5,7 @@ export type Channel = "sms" | "email" | "whatsapp";
 export interface Me {
   user: { id: string; name: string; email: string; mfa_enabled: boolean };
   roles: string[];
-  registration: { number: string; verified: boolean };
+  registration: { number: string; verified: boolean; council: string; qualification: string; specialty: string };
   clinic: { id: string; name: string; timezone: string; address: string; phone: string; privacy_notice_version: string };
   subscription_status: string;
   mfa_setup_required: boolean;
@@ -97,6 +97,26 @@ export interface Note {
   approved_by_name: string; outdated: boolean;
 }
 export interface Message { id: string; channel: Channel; body: string; send_at: string; status: string; error: string; sent_at: string | null; attempts: number }
+
+export interface RecordingPart { id: string; seq: number; text: string; status: "waiting" | "done" | "silent" | "failed"; error: string; typed: boolean; language: string; at: string }
+export interface Recording {
+  id: string; status: "recording" | "stopped" | "deleted"; language: string; created_at: string; stopped_at: string | null; deleted_reason: string;
+  seconds: number; has_audio: boolean; parts: RecordingPart[];
+}
+interface Point { text: string; reason: string }
+export interface LiveSuggestions { id: string; at: string; provider: string; warning_signs: Point[]; questions: Point[]; considerations: Point[] }
+export interface ConversationSummary {
+  id: string; content: Record<string, string>; status: "draft" | "approved"; edited: boolean; outdated: boolean; provider: string;
+  created_at: string; reviewed_at: string | null; reviewed_by_name: string;
+}
+export interface Listening {
+  speech_off: string; languages: Record<string, string>; listen_only_languages: Record<string, string>;
+  recordings: Recording[]; suggestions: LiveSuggestions | null; summary: ConversationSummary | null;
+}
+export interface HistorySummary {
+  id: string; created_at: string; outdated: boolean; provider: string; reviewed_at: string | null; reviewed_by_name: string;
+  content: { overview: string; problems: string[]; medicines_and_allergies: string[]; visits: { date: string; text: string }[]; results: string[]; to_check: string[] };
+}
 
 export interface Workspace {
   encounter: Encounter; patient: Patient; allergies: Allergy[]; medications: Medication[]; conditions: Condition[];

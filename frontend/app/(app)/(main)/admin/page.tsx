@@ -16,7 +16,7 @@ function useLoad<T>(path: string) {
 }
 
 // --- People ---
-interface Person { id: string; name: string; email: string; roles: string[]; active: boolean; mfa_enabled: boolean; registration_no: string; registration_verified: boolean; invited: boolean }
+interface Person { id: string; name: string; email: string; roles: string[]; active: boolean; mfa_enabled: boolean; registration_no: string; council: string; qualification: string; specialty: string; registration_verified: boolean; invited: boolean }
 const ROLES = [["doctor", "Doctor: patient records and consultations"], ["admin", "Administrator: users, audit and settings"], ["technical", "Technical: system status only"]] as const;
 
 function LinkBox({ link, onClose }: { link: string; onClose: () => void }) {
@@ -25,22 +25,24 @@ function LinkBox({ link, onClose }: { link: string; onClose: () => void }) {
 }
 
 function PersonDialog({ person, onClose, onDone }: { person?: Person; onClose: () => void; onDone: (link?: string | null) => void }) {
+  const { me } = useMe();
   const { busy, go } = useAction();
-  const [f, setF] = useState({ email: person?.email ?? "", name: person?.name ?? "", registration_no: person?.registration_no ?? "" });
+  const [f, setF] = useState({ email: person?.email ?? "", name: person?.name ?? "", registration_no: person?.registration_no ?? "", council: person?.council ?? "", qualification: person?.qualification ?? "", specialty: person?.specialty ?? "" });
   const [roles, setRoles] = useState<string[]>(person?.roles ?? ["doctor"]);
   const [verified, setVerified] = useState(person?.registration_verified ?? false);
   const save = (e: FormEvent) => { e.preventDefault(); go("save", async () => {
     if (!person) return onDone((await api<{ link: string | null }>("/admin/users", { body: { ...f, roles } })).link);
     const numberChanged = f.registration_no !== person.registration_no;
-    await api(`/admin/users/${person.id}`, { method: "PATCH", body: { roles, registration_no: f.registration_no } });
+    await api(`/admin/users/${person.id}`, { method: "PATCH", body: { roles, registration_no: f.registration_no, council: f.council, qualification: f.qualification, specialty: f.specialty } });
     if (verified !== (numberChanged ? false : person.registration_verified)) await api(`/admin/users/${person.id}`, { method: "PATCH", body: { registration_verified: verified } });
     onDone();
   }); };
-  return <Dialog title={person ? person.name : "Invite a person"} onClose={onClose}><form className="stack" onSubmit={save}>
+  return <Dialog title={person ? person.name : "Register a doctor or staff member"} onClose={onClose}><form className="stack" onSubmit={save}>
     {!person && <><TextField label="Full name" required value={f.name} onValue={(v) => setF({ ...f, name: v })} /><TextField label="Email" type="email" required value={f.email} onValue={(v) => setF({ ...f, email: v })} /></>}
     <fieldset className="stack tight" style={{ border: 0, padding: 0, margin: 0 }}><legend className="label">Access</legend>{ROLES.map(([r, t]) => <Checkbox key={r} checked={roles.includes(r)} onChange={(on) => setRoles(on ? [...roles, r] : roles.filter((x) => x !== r))}>{t}</Checkbox>)}</fieldset>
-    <TextField label="Medical registration number" value={f.registration_no} onValue={(v) => setF({ ...f, registration_no: v })} />
-    {person && f.registration_no && <Checkbox checked={verified} onChange={setVerified}>I have checked this registration with the medical council</Checkbox>}
+    {roles.includes("doctor") && <div className="grid2"><TextField label="Medical registration number" value={f.registration_no} onValue={(v) => setF({ ...f, registration_no: v })} /><TextField label="Medical council" value={f.council} onValue={(v) => setF({ ...f, council: v })} /><TextField label="Qualification" value={f.qualification} onValue={(v) => setF({ ...f, qualification: v })} /><TextField label="Specialty" value={f.specialty} onValue={(v) => setF({ ...f, specialty: v })} /></div>}
+    {person && f.registration_no && (person.id === me.user.id ? <p className="small muted">Another administrator, or whoever runs this installation, must confirm your own registration.</p>
+      : <Checkbox checked={verified} onChange={setVerified}>I have checked this registration with the medical council</Checkbox>)}
     <Button type="submit" kind="primary" busy={!!busy} disabled={!roles.length}>{person ? "Save" : "Create invitation"}</Button>
   </form></Dialog>;
 }
@@ -52,8 +54,8 @@ function People() {
   const [edit, setEdit] = useState<Person | "new" | null>(null);
   const [link, setLink] = useState("");
   if (wait) return wait;
-  return <section className="sheet"><header><h2>People</h2><Button icon={<Plus size={17} aria-hidden />} onClick={() => setEdit("new")}>Invite</Button></header>
-    <ul className="lines">{data!.map((u) => <li key={u.id} className="row between top"><div><strong>{u.name}</strong> {!u.active && <span className="tag">Disabled</span>} {u.invited && <Unverified>Invited</Unverified>}<p className="small muted">{u.email}, {u.roles.join(" and ")}</p><p className="small">Two-step sign-in {u.mfa_enabled ? "on" : "off"}{u.registration_no && `, registration ${u.registration_no} (${u.registration_verified ? "checked" : "not checked"})`}</p></div>
+  return <section className="sheet"><header><h2>People</h2><Button icon={<Plus size={17} aria-hidden />} onClick={() => setEdit("new")}>Register a person</Button></header>
+    <ul className="lines">{data!.map((u) => <li key={u.id} className="row between top"><div><strong>{u.name}</strong> {!u.active && <span className="tag">Disabled</span>} {u.invited && <Unverified>Invited</Unverified>}<p className="small muted">{u.email}, {u.roles.join(" and ")}{[u.qualification, u.specialty].filter(Boolean).map((t) => `, ${t}`)}</p><p className="small">Two-step sign-in {u.mfa_enabled ? "on" : "off"}{u.registration_no && `, registration ${u.registration_no} (${u.registration_verified ? "checked" : "not checked"})`}</p></div>
       <div className="row"><Button small onClick={() => setEdit(u)}>Edit</Button><Button small busy={busy === `l${u.id}`} onClick={() => go(`l${u.id}`, async () => setLink((await api<{ link: string }>(`/admin/users/${u.id}/reset-link`, { method: "POST" })).link))}>{u.invited ? "New invite link" : "Reset password"}</Button>
         {u.id !== me.user.id && <Button small kind={u.active ? "danger" : undefined} busy={busy === u.id} onClick={() => go(u.id, async () => { await api(`/admin/users/${u.id}`, { method: "PATCH", body: { active: !u.active } }); await load(); }, u.active ? "Access removed and signed out." : "Access restored.")}>{u.active ? "Disable" : "Enable"}</Button>}</div></li>)}</ul>
     {edit && <PersonDialog person={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onDone={(l) => { setEdit(null); load(); if (l) setLink(l); }} />}{link && <LinkBox link={link} onClose={() => setLink("")} />}
@@ -62,7 +64,7 @@ function People() {
 
 // --- Audit ---
 interface Event { seq: number; at: string; actor: string; action: string; entity: string; outcome: string; detail: Record<string, unknown> }
-const FILTERS = [["", "Everything"], ["auth", "Sign-in"], ["patient", "Patient records"], ["encounter", "Consultations"], ["prescription", "Prescriptions"], ["safety", "Safety alerts"], ["ai", "AI requests"], ["suggestion", "Decisions on AI suggestions"], ["document", "Reports"], ["message", "Messages"], ["user", "User changes"]] as const;
+const FILTERS = [["", "Everything"], ["auth", "Sign-in"], ["patient", "Patient records"], ["encounter", "Consultations"], ["prescription", "Prescriptions"], ["safety", "Safety alerts"], ["ai", "AI requests"], ["suggestion", "Decisions on AI suggestions"], ["recording", "Recordings"], ["summary", "Summaries"], ["document", "Reports"], ["message", "Messages"], ["user", "User changes"]] as const;
 function Audit() {
   const [filter, setFilter] = useState("");
   const [rows, setRows] = useState<Event[] | null>(null);

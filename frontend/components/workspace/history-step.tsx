@@ -3,7 +3,6 @@ import { Check, HelpCircle, MonitorSmartphone, Pencil, Plus, Sparkles, X } from 
 import { useState } from "react";
 import type { AnswerStatus, Question } from "@/lib/types";
 import { Button, Confirmed, Field, Notice, SelectField, Suggested, TextArea, TextField, Unverified } from "../ui";
-import { PatientQuestions } from "./patient-questions";
 import { type StepProps, useAction } from "./shared";
 
 export const ANSWER: Record<AnswerStatus, string> = { unanswered: "Not answered yet", answered: "Answered", negative: "No", unknown: "Patient does not know", declined: "Patient declined" };
@@ -88,7 +87,6 @@ export function HistoryStep({ w, ws, values, locked }: StepProps) {
         </form>}
         {locked && !authorized.length && <p className="empty"><HelpCircle size={15} aria-hidden /> No extra questions were asked.</p>}
       </section>
-      {ws.encounter.question_mode && !locked && <PatientQuestions ws={ws} w={w} />}
     </div>
   );
 }

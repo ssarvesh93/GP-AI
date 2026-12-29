@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { api, errorText, SESSION_ENDED } from "@/lib/api";
 import { setTimeZone } from "@/lib/format";
+import { STILL_HERE } from "@/lib/use-listening";
 import type { Me } from "@/lib/types";
 import { Button, Loading, Notice, TextField } from "./ui";
 
@@ -72,7 +73,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!idle) return;
     let last = Date.now();
     const active = () => { last = Date.now(); };
-    const events = ["pointerdown", "keydown", "scroll", "touchstart"];
+    const events = ["pointerdown", "keydown", "scroll", "touchstart", STILL_HERE];
     events.forEach((e) => window.addEventListener(e, active, { passive: true, capture: true }));
     const timer = setInterval(() => {
       if (Date.now() - last > idle * 60_000) { setLocked(true); api("/auth/logout", { method: "POST", quiet: true }).catch(() => {}); last = Date.now(); }
