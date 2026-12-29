@@ -41,7 +41,7 @@ export function useWorkspace(id: string) {
         const base = wsRef.current;
         try { next = await api<Workspace>(`/encounters/${id}`, { method: "PATCH", body: { ...sent, revision: base.encounter.revision } }); break; } catch (e) {
           if (!(e instanceof ApiError) || e.status !== 409 || attempt > 3) throw e;
-          // Something else was saved meanwhile, such as a spoken value. The typing is only in doubt if one of these same fields changed.
+          // Something else was saved meanwhile, such as a value in another window. The typing is only in doubt if one of these same fields changed.
           const now = await api<Workspace>(`/encounters/${id}`);
           if (now.encounter.status !== "draft" || (Object.keys(sent) as (keyof Draft)[]).some((k) => now.encounter[k] !== base.encounter[k])) throw e;
           accept(now);
@@ -98,7 +98,11 @@ export function useWorkspace(id: string) {
   }, [dirty]);
 
   const values = ws ? ({ ...ws.encounter, ...draft } as Encounter) : null;
-  const revision = useCallback(() => wsRef.current?.encounter.revision ?? Infinity, []);
-  return { ws, values, revision, setField, act, refresh, state, error, retry: () => enqueue(saveNow).catch(() => {}), resolveConflict };
+  /** True if the server has a newer record, or other heard values, than this screen. */
+  const outdated = useCallback((l: { revision: number; heard_waiting: string[] }) => {
+    const now = wsRef.current;
+    return !!now && (l.revision > now.encounter.revision || l.heard_waiting.join() !== Object.values(now.heard_waiting).map((v) => v.id).sort().join());
+  }, []);
+  return { ws, values, outdated, setField, act, refresh, state, error, retry: () => enqueue(saveNow).catch(() => {}), resolveConflict };
 }
 export type WorkspaceApi = ReturnType<typeof useWorkspace>;

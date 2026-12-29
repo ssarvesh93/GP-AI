@@ -51,7 +51,9 @@ Doctors change them on the Limits page. A change applies to the whole clinic, ne
 
 ## Values heard in the conversation
 
-A value is saved only when the words name the measurement and give a possible number. Questions, targets, earlier readings and other people's readings are left out. The sentence is kept with the value, encrypted. Speech recognition can still mishear a number, so look at values marked Heard before you sign off. `FEATURES_OFF=spoken_values` stops this.
+Heard values are filled in for the doctor, who saves, corrects or dismisses each one. Until then they are not used in the record, the note or the AI suggestions, and the consultation cannot be sent to review. A value that would raise an alert is pointed out at once.
+
+A value is filled in only when the words name the measurement and give a possible number. Questions, targets, earlier readings and other people's readings are left out. The sentence is kept with the value, encrypted. Speech recognition can mishear a number, so compare it with the device before you save. `FEATURES_OFF=spoken_values` stops this.
 
 ## Recordings
 

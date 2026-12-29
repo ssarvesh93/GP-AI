@@ -17,7 +17,7 @@ from ..models import (AIInteraction, ClinicalNote, Condition, Document, Encounte
 from ..schemas import (VITALS, Acknowledge, CheckReview, EncounterCreate, EncounterPatch, NoteEdit, OrderIn, QuestionIn,
                        QuestionMode, QuestionPatch, Reason, ReminderIn, SuggestionAction, VitalsIn)
 from ..security import Current, active_doctor, doctor, get_db, get_or_404
-from ..services import (blockers, current_vitals, dump, latest_notes, medication_context, mismatches, names, note_blockers, open_encounter,
+from ..services import (blockers, current_vitals, dump, heard_waiting, latest_notes, medication_context, mismatches, names, note_blockers, open_encounter,
                         patient_age, rows, run_safety, touch, workspace)
 
 router = APIRouter(tags=["encounters"])
@@ -114,23 +114,35 @@ def save_vitals(encounter_id: str, body: VitalsIn, cur: Current = Depends(doctor
     at = body.measured_at or now
     if at > now + timedelta(minutes=5):
         raise HTTPException(422, "The measurement time is in the future.")
-    existing, changed = current_vitals(db, enc.id), []
+    existing, changed, dismissed, from_talk = current_vitals(db, enc.id), [], [], []
+    waiting = {k: o for k, o in heard_waiting(db, enc).items() if body.heard is None or o.id in body.heard}
     for kind, value in body.values.items():
-        old = existing.get(kind)
+        old, said = existing.get(kind), waiting.get(kind)
+        use = said is not None and said.value == value and not (old and old.value == value)
+        if said and not use:
+            said.verification, said.replaced_at = "not_used", now
+            dismissed.append(kind)
         if old and value is not None and old.value == value and (body.measured_at is None or old.measured_at == at):
             continue
         if not old and value is None:
             continue
         if old:
             old.replaced_at = now
-        if value is not None:
+        if use:
+            said.verification, said.replaced_at, said.entered_by = "confirmed", None, cur.user.id
+            from_talk.append(kind)
+        elif value is not None:
             db.add(Observation(encounter_id=enc.id, patient_id=enc.patient_id, type=kind, value=value, unit=VITALS[kind][0],
                                measured_at=at, entered_by=cur.user.id))
         changed.append(kind)
     if changed:
         touch(db, enc, cur)
+        record(db, "vitals.update", user=cur.user, entity="encounter", entity_id=enc.id,
+               detail={"fields": changed} | ({"from_conversation": from_talk} if from_talk else {}))
+    if dismissed:
+        record(db, "vitals.heard_dismissed", user=cur.user, entity="encounter", entity_id=enc.id, detail={"fields": dismissed})
+    if changed or dismissed:
         run_safety(db, enc, cur)
-        record(db, "vitals.update", user=cur.user, entity="encounter", entity_id=enc.id, detail={"fields": changed})
     return _done(db, enc)
 
 

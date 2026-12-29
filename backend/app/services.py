@@ -10,7 +10,7 @@ from .audit import record
 from .clinical import consistency, safety
 from .crypto import sha256
 from .db import utcnow
-from .models import (AIInteraction, Allergy, ClinicalNote, Condition, Document, Encounter, HistoryQuestion, LabResult,
+from .models import (HEARD, AIInteraction, Allergy, ClinicalNote, Condition, Document, Encounter, HistoryQuestion, LabResult,
                      Medication, MedicationCheck, MedicationOrder, Message, Observation, Patient, Recording, SafetyAlert, SafetyLimit,
                      Suggestion,                     User)
 from .schemas import VITALS
@@ -46,8 +46,11 @@ def names(db: Session, ids) -> dict[str, str]:
 
 
 def current_vitals(db: Session, encounter_id: str) -> dict[str, Observation]:
-    return {o.type: o for o in rows(db, Observation, Observation.encounter_id == encounter_id,
-                                    Observation.replaced_at.is_(None))}
+    """The measurements the doctor saved. Values that were only heard are in `heard_waiting`."""
+    found = rows(db, Observation, Observation.encounter_id == encounter_id, Observation.replaced_at.is_(None))
+    if any(o.verification == "heard" for o in found) and not db.get(Encounter, encounter_id).finalized_at:
+        found = [o for o in found if o.verification != "heard"]
+    return {o.type: o for o in found}
 
 
 def open_encounter(db: Session, encounter_id: str, *statuses: str) -> Encounter:
@@ -79,17 +82,21 @@ def clinic_limits(db: Session) -> dict[str, float]:
     return {k: own.get(k, v) for k, v in safety.DEFAULTS.items()}
 
 
-def run_safety(db: Session, enc: Encounter, cur: Current) -> None:
-    """Re-evaluate every rule and reconcile with the alerts already recorded."""
-    db.flush()
+def case_facts(db: Session, enc: Encounter, extra_vitals: dict | None = None) -> safety.Facts:
     patient = get_or_404(db, Patient, enc.patient_id)
     answers = rows(db, HistoryQuestion, HistoryQuestion.encounter_id == enc.id, HistoryQuestion.answer_status == "answered")
-    facts = safety.Facts(
+    return safety.Facts(
         age=patient_age(patient), sex=patient.sex,
-        vitals={k: o.value for k, o in current_vitals(db, enc.id).items()}, limits=clinic_limits(db),
+        vitals={k: o.value for k, o in current_vitals(db, enc.id).items()} | (extra_vitals or {}), limits=clinic_limits(db),
         # "Yes" to "Any chest pain?" carries its meaning in the question, so include both.
         text="\n".join([enc.complaint, enc.history, enc.examination, *(
             f"{a.text}\n{a.answer}" if a.answer.strip().lower().startswith("yes") else a.answer for a in answers)]))
+
+
+def run_safety(db: Session, enc: Encounter, cur: Current) -> None:
+    """Re-evaluate every rule and reconcile with the alerts already recorded."""
+    db.flush()
+    facts = case_facts(db, enc)
     hits = {(r.id, r.version, finding): r for r, finding in safety.evaluate(facts)}
     existing = rows(db, SafetyAlert, SafetyAlert.encounter_id == enc.id, SafetyAlert.status != "no_longer_triggered")
     for alert in existing:
@@ -107,43 +114,42 @@ def run_safety(db: Session, enc: Encounter, cur: Current) -> None:
                detail={"rule": rule_id, "version": version, "severity": rule.severity})
 
 
-HEARD = "Heard in conversation"
+def heard_waiting(db: Session, enc: Encounter) -> dict[str, Observation]:
+    """Measurements heard in the conversation that the doctor has not saved or dismissed. They are not part of the record."""
+    if enc.finalized_at:
+        return {}
+    # "heard" was used by version 1.2.0, which saved such values without asking. In an open consultation they wait like the rest.
+    return {o.type: o for o in rows(db, Observation, Observation.encounter_id == enc.id,
+                                    (Observation.verification == "waiting") | ((Observation.verification == "heard") & Observation.replaced_at.is_(None)))}
 
 
-def save_heard(db: Session, enc: Encounter, cur: Current, readings: dict) -> list[str]:
-    """Saves spoken measurements to the consultation without asking, then runs the safety rules on them.
-
-    A value the doctor typed is never replaced. The spoken one is kept beside it, so the doctor can choose it.
-    """
-    now, existing, saved, offered = utcnow(), current_vitals(db, enc.id), [], []
+def offer_heard(db: Session, enc: Encounter, cur: Current, readings: dict) -> None:
+    """Fills in spoken measurements for the doctor to save. Nothing in the record changes until the doctor does."""
+    now, saved, waiting, offered = utcnow(), current_vitals(db, enc.id), heard_waiting(db, enc), []
     for kind, r in readings.items():
-        old = existing.get(kind)
+        old = waiting.get(kind)
         if old and old.value == r.value:
             continue
-        typed = old is not None and old.source != HEARD
-        if old and not typed:
-            old.replaced_at = now
+        if old:  # said again with another value: the latest one counts
+            old.verification, old.replaced_at = "not_used", now
+        if kind in saved and saved[kind].value == r.value:
+            continue
+        # `replaced_at` keeps the value out of the current measurements until it is saved.
         db.add(Observation(encounter_id=enc.id, patient_id=enc.patient_id, type=kind, value=r.value, unit=VITALS[kind][0], measured_at=now,
-                           source=HEARD, verification="not_used" if typed else "heard", heard=r.quote, entered_by=cur.user.id,
-                           replaced_at=now if typed else None))
-        (offered if typed else saved).append(kind)
-    if saved:
-        touch(db, enc, cur)
-        run_safety(db, enc, cur)
-        record(db, "vitals.heard", user=cur.user, entity="encounter", entity_id=enc.id, detail={"fields": saved})
+                           source=HEARD, verification="waiting", heard=r.quote, entered_by=cur.user.id, replaced_at=now))
+        offered.append(kind)
     if offered:
-        record(db, "vitals.heard_not_used", user=cur.user, entity="encounter", entity_id=enc.id, detail={"fields": offered})
-    return saved
+        record(db, "vitals.heard", user=cur.user, entity="encounter", entity_id=enc.id, detail={"fields": offered})
 
 
-def heard_instead(db: Session, enc: Encounter, vitals: dict) -> dict:
-    """Spoken values that differ from what the doctor typed before them."""
-    out = {}
-    for o in rows(db, Observation, Observation.encounter_id == enc.id, Observation.verification == "not_used"):
-        typed = vitals.get(o.type)
-        if typed and typed.value != o.value and o.created_at > typed.created_at:
-            out[o.type] = {"value": o.value, "at": o.created_at, "quote": o.heard or ""}
-    return out
+def heard_alerts(db: Session, enc: Encounter, waiting: dict[str, Observation]) -> list[dict]:
+    """What the safety rules would add if the waiting values were saved, so that a dangerous one is noticed at once."""
+    if not waiting:
+        return []
+    now, then = (safety.evaluate(case_facts(db, enc, extra)) for extra in ({}, {k: o.value for k, o in waiting.items()}))
+    known = {(r.id, finding) for r, finding in now}
+    return [{"severity": r.severity, "title": r.title, "trigger": finding, "action": r.action}
+            for r, finding in then if r.severity != "info" and (r.id, finding) not in known]
 
 
 def medication_context(db: Session, enc: Encounter):
@@ -218,6 +224,8 @@ def blockers(db: Session, enc: Encounter) -> list[str]:
     todo = []
     if rows(db, Recording, Recording.encounter_id == enc.id, Recording.status == "recording"):
         todo.append("Stop the recording.")
+    if n := len(heard_waiting(db, enc)):
+        todo.append(f"Save or dismiss the {f'{n} values' if n > 1 else 'value'} heard in the conversation.")
     if not enc.complaint.strip():
         todo.append("Enter the chief complaint.")
     if not enc.assessment.strip():
@@ -258,7 +266,8 @@ def workspace(db: Session, enc: Encounter) -> dict:
     db.flush()
     by_enc = lambda model, **kw: rows(db, model, model.encounter_id == enc.id, **kw)  # noqa: E731
     patient = get_or_404(db, Patient, enc.patient_id)
-    vitals = current_vitals(db, enc.id)
+    vitals, waiting = current_vitals(db, enc.id), heard_waiting(db, enc)
+    offers = {k: {"id": o.id, "value": o.value, "at": o.measured_at, "quote": o.heard or ""} for k, o in waiting.items()}
     interactions = by_enc(AIInteraction)
     latest = {i.task: i for i in interactions}
     reasoning = latest.get("reasoning")
@@ -282,7 +291,8 @@ def workspace(db: Session, enc: Encounter) -> dict:
         "conditions": [dump(c) for c in rows(db, Condition, Condition.patient_id == enc.patient_id, Condition.status == "active")],
         "vitals": {k: {"value": o.value, "unit": VITALS[k][0], "measured_at": o.measured_at, "source": o.source,
                        "verification": o.verification, "quote": o.heard or ""} for k, o in vitals.items()},
-        "heard_instead": heard_instead(db, enc, vitals),
+        "heard_waiting": offers, "heard_alerts": heard_alerts(db, enc, waiting),
+        "heard_instead": offers,  # the name that screens opened before version 1.2.1 look for
         "missing": missing_information(enc, vitals),
         "alerts": [dump(a) | {"acknowledged_by_name": who.get(a.acknowledged_by, "")} for a in alerts],
         "questions": [dump(q) for q in rows(db, HistoryQuestion, HistoryQuestion.encounter_id == enc.id,

@@ -1,6 +1,5 @@
 """Recorded conversations, live suggestions and summaries."""
 import base64
-import logging
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy import delete, update
@@ -20,9 +19,8 @@ from ..models import (AIInteraction, ConversationSummary, Encounter, HistoryQues
                       RecordingPart)
 from ..schemas import VITALS, AskIn, LineIn, Reason, RecordingStart, SpeechIn, SummaryEdit, SummaryRequest
 from ..security import Current, doctor, get_db, get_or_404
-from ..services import HEARD, open_encounter, patient_age, rows, save_heard, workspace
+from ..services import HEARD, heard_waiting, offer_heard, open_encounter, patient_age, rows, workspace
 
-log = logging.getLogger("gpai.listening")
 router = APIRouter(tags=["listening"])
 MAX_PARTS = 2000
 LIVE_CHARS, FULL_CHARS = 12_000, 120_000  # how much of a transcript is sent for suggestions and for a summary
@@ -63,21 +61,14 @@ def start(encounter_id: str, body: RecordingStart, cur: Current = Depends(doctor
 
 
 def _listen_for_values(db: Session, enc: Encounter, cur: Current, readings: dict) -> None:
-    """Saves measurements that were spoken. The words are already saved, so a clash with another save only means trying again."""
+    """Fills in measurements that were spoken, for the doctor to save."""
     if not readings or not feature_on("spoken_values"):
         return
-    for _ in range(3):
-        db.expire_all()
-        enc = db.get(Encounter, enc.id)
-        if enc.status != "draft":
-            return
-        try:
-            save_heard(db, enc, cur, readings)
-            db.commit()
-            return
-        except HTTPException:  # someone saved at the same moment
-            db.rollback()
-    log.warning("Spoken values were not saved because the consultation kept changing")
+    db.expire_all()
+    enc = db.get(Encounter, enc.id)
+    if enc.status == "draft":
+        offer_heard(db, enc, cur, readings)
+        db.commit()
 
 
 def _new_values(db: Session, rec: Recording, seq: int) -> dict:
@@ -201,8 +192,11 @@ def remove(recording_id: str, body: Reason, cur: Current = Depends(doctor), db: 
     db.execute(delete(ConversationSummary).where(ConversationSummary.encounter_id == enc.id).execution_options(synchronize_session=False))
     db.execute(update(AIInteraction).where(AIInteraction.encounter_id == enc.id, AIInteraction.task.in_(["listen", "conversation"]))
                .values(output=None, status="deleted").execution_options(synchronize_session=False))
+    for o in heard_waiting(db, enc).values():  # nobody saved these
+        o.verification, o.replaced_at = "not_used", utcnow()
+    db.flush()
     db.execute(update(Observation).where(Observation.encounter_id == enc.id, Observation.source == HEARD).values(heard=None)
-               .execution_options(synchronize_session=False))  # the values stay, the patient's words do not
+               .execution_options(synchronize_session=False))  # values the doctor saved stay, the patient's words do not
     db.add(PrivacyRecord(patient_id=enc.patient_id, kind="recording_agreement", notice_version=cur.clinic.privacy_notice_version,
                          status="withdrawn", detail="Recording deleted", recorded_by=cur.user.id))
     record(db, "recording.delete", user=cur.user, entity="recording", entity_id=rec.id, detail={"pieces": len(parts)})

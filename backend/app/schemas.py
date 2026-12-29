@@ -174,6 +174,8 @@ class VitalsIn(Body):
     """A set of measurements. Absent values stay absent; null removes a value entered by mistake."""
     values: dict[Literal["systolic", "diastolic", "pulse", "temperature", "resp_rate", "spo2", "weight", "glucose"], float | None]
     measured_at: AwareDatetime | None = None
+    # Heard values that were on the screen. One heard a moment later stays waiting. None: all of them were.
+    heard: list[Annotated[str, StringConstraints(max_length=40)]] | None = Field(None, max_length=50)
 
     @model_validator(mode="after")
     def _plausible(self):

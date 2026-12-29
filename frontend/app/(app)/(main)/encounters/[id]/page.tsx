@@ -9,7 +9,7 @@ import { LabReview } from "@/components/lab-review";
 import { CreditNotice } from "@/components/session";
 import { Button, Loading, Notice, Spinner, StatusTag } from "@/components/ui";
 import { AssessmentStep } from "@/components/workspace/assessment-step";
-import { ExamStep } from "@/components/workspace/exam-step";
+import { ExamStep, HeardValues } from "@/components/workspace/exam-step";
 import { HistoryStep } from "@/components/workspace/history-step";
 import { ListeningChip, ListeningPanel } from "@/components/workspace/listening-panel";
 import { MismatchPanel } from "@/components/workspace/mismatch-panel";
@@ -82,6 +82,7 @@ export default function Consultation() {
         {ws.encounter.status === "under_review" && step !== "signoff" && <Notice>This consultation is in review, so these fields are locked. <button className="btn quiet small" onClick={() => go("signoff")}>Go to sign off</button></Notice>}
         <CreditNotice />
         <ListeningPanel listen={listen} w={w} ws={ws} locked={locked} />
+        <HeardValues w={w} ws={ws} onOpen={step === "exam" ? undefined : () => go("exam")} />
         <div className="consult">
           <div className="stack loose" role="tabpanel" id="step" aria-labelledby={`tab-${step}`}>
             {step === "history" && <HistoryStep {...props} />}

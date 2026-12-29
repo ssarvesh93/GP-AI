@@ -208,6 +208,9 @@ class EncounterVersion(IdMixin, ClinicOwned, Base):
     author_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
 
 
+HEARD = "Heard in conversation"  # the source of a measurement that was spoken
+
+
 class Observation(IdMixin, ClinicOwned, Base):
     __tablename__ = "observations"
     encounter_id: Mapped[str] = mapped_column(ForeignKey("encounters.id"), index=True)
@@ -217,7 +220,7 @@ class Observation(IdMixin, ClinicOwned, Base):
     unit: Mapped[str] = mapped_column(String(20))
     measured_at: Mapped[datetime]
     source: Mapped[str] = mapped_column(String(60), default="Doctor entry")
-    # confirmed | heard (saved from the conversation) | not_used (heard, but the doctor had typed a value)
+    # confirmed (saved by the doctor) | waiting (heard, for the doctor to save) | not_used (heard, dismissed) | heard (version 1.2.0 only)
     verification: Mapped[str] = mapped_column(String(20), default="confirmed")
     heard: Mapped[str | None] = mapped_column(EncryptedText)  # the words a heard value came from
     entered_by: Mapped[str] = mapped_column(ForeignKey("users.id"))

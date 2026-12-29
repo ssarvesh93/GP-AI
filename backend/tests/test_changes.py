@@ -78,51 +78,74 @@ def test_only_doctors_change_limits(boss):
 
 # --- Spoken values ---
 
-def test_spoken_values_are_saved_without_a_click(doc, visit, heard):
+def test_spoken_values_wait_until_the_doctor_saves_them(doc, visit, heard):
     _, e = visit()
     heard.say = "Your oxygen is"
     r, _ = record(doc, e, sound(), stop=False)
     heard.say = "eighty nine percent. Temperature is 101.2."
     before = doc("GET", f"/encounters/{e}")["encounter"]["revision"]
     out = doc("POST", f"/recordings/{r}/parts?seq=2", files={"file": ("a.wav", sound(tone=300))})
-    assert out["revision"] > before  # the screen sees that something was saved
     w = doc("GET", f"/encounters/{e}")
-    assert (w["vitals"]["spo2"]["value"], w["vitals"]["spo2"]["verification"]) == (89, "heard")
-    assert w["vitals"]["temperature"]["value"] == 38.4 and "89 percent" in w["vitals"]["spo2"]["quote"]
-    assert "V-SPO2-CRIT" in active(w)  # the safety rules use it at once
-    heard.say = "Oxygen is 95 now."
-    doc("POST", f"/recordings/{r}/parts?seq=3", files={"file": ("a.wav", sound(tone=350))})
-    w = doc("GET", f"/encounters/{e}")
-    assert w["vitals"]["spo2"]["value"] == 95 and "V-SPO2-CRIT" not in active(w)
+    assert w["vitals"] == {} and w["encounter"]["revision"] == before and "SpO₂" in w["missing"]
+    assert {k: v["value"] for k, v in w["heard_waiting"].items()} == {"spo2": 89, "temperature": 38.4}
+    assert out["heard_waiting"] == sorted(v["id"] for v in w["heard_waiting"].values())  # the screen sees that something was heard
+    assert "89 percent" in w["heard_waiting"]["spo2"]["quote"] and "V-SPO2-CRIT" not in active(w)
+    assert "Low oxygen saturation" in [a["title"] for a in w["heard_alerts"]]  # but the doctor is warned at once
+    assert "Save or dismiss the 2 values heard in the conversation." in w["blockers"]
+    w = doc("PUT", f"/encounters/{e}/vitals", {"values": {"spo2": 89}, "heard": [w["heard_waiting"]["spo2"]["id"]]})
+    assert (w["vitals"]["spo2"]["value"], w["vitals"]["spo2"]["verification"]) == (89, "confirmed") and set(w["heard_waiting"]) == {"temperature"}
+    assert "V-SPO2-CRIT" in active(w) and w["heard_alerts"] == [] and w["vitals"]["spo2"]["quote"]
+    w = doc("PUT", f"/encounters/{e}/vitals", {"values": {"temperature": None}})  # dismissed
+    assert w["heard_waiting"] == {} and set(w["vitals"]) == {"spo2"} and not any("heard" in b for b in w["blockers"])
 
 
-def test_a_typed_value_is_never_replaced(doc, visit, heard, db_a):
+def test_a_saved_value_stays_until_the_doctor_chooses(doc, visit, heard, db_a):
     _, e = visit()
     doc("PUT", f"/encounters/{e}/vitals", {"values": {"spo2": 97}})
     heard.say = "Oxygen is 88."
-    r, _ = record(doc, e, sound())
-    w = doc("GET", f"/encounters/{e}")
-    assert w["vitals"]["spo2"]["value"] == 97 and w["heard_instead"]["spo2"]["value"] == 88
-    w = doc("PUT", f"/encounters/{e}/vitals", {"values": {"spo2": 88}})  # the doctor picks the spoken one
-    assert w["vitals"]["spo2"]["value"] == 88 and w["heard_instead"] == {}
+    r, _ = record(doc, e, sound(), stop=False)
+    first = doc("GET", f"/encounters/{e}")
+    assert first["vitals"]["spo2"]["value"] == 97 and first["heard_waiting"]["spo2"]["value"] == 88
+    heard.say = "Oxygen is 86 now."
+    doc("POST", f"/recordings/{r}/parts?seq=2", files={"file": ("a.wav", sound(tone=300))})
+    # The doctor corrects the value while the newer one is not on the screen yet: it must not be lost.
+    w = doc("PUT", f"/encounters/{e}/vitals", {"values": {"spo2": 96}, "heard": [first["heard_waiting"]["spo2"]["id"]]})
+    assert w["vitals"]["spo2"]["value"] == 96 and w["heard_waiting"]["spo2"]["value"] == 86
+    w = doc("PUT", f"/encounters/{e}/vitals", {"values": {"spo2": 86}})
+    assert w["vitals"]["spo2"]["value"] == 86 and w["heard_waiting"] == {}
+    heard.say = "Pulse is 120."
+    doc("POST", f"/recordings/{r}/parts?seq=3", files={"file": ("a.wav", sound(tone=350))})
     doc("POST", f"/recordings/{r}/delete", {"reason": "Patient asked"})
+    w = doc("GET", f"/encounters/{e}")
+    assert w["heard_waiting"] == {} and set(w["vitals"]) == {"spo2"}
     assert all(o.heard is None for o in db_a.query(Observation).filter_by(encounter_id=e))
+
+
+def test_values_saved_by_the_version_before_wait_in_open_visits(doc, visit, heard, db_a):
+    pid, e = visit()
+    doc("PUT", f"/encounters/{e}/vitals", {"values": {"spo2": 88}})
+    db_a.query(Observation).filter_by(encounter_id=e).update({"verification": "heard", "source": "Heard in conversation"})
+    db_a.commit()
+    w = doc("GET", f"/encounters/{e}")
+    assert w["vitals"] == {} and w["heard_waiting"]["spo2"]["value"] == 88
+    w = doc("PUT", f"/encounters/{e}/vitals", {"values": {"spo2": 88}})
+    assert w["vitals"]["spo2"]["verification"] == "confirmed" and w["heard_waiting"] == {}
 
 
 def test_values_noticed_by_the_ai_fill_gaps_only(doc, visit, heard):
     _, e = visit()
     heard.say = "The finger thing says ninety one percent. My pulse was 140 yesterday."
     record(doc, e, sound())
-    assert "spo2" not in doc("GET", f"/encounters/{e}")["vitals"]
+    waiting = lambda: {k: v["value"] for k, v in doc("GET", f"/encounters/{e}")["heard_waiting"].items()}  # noqa: E731
+    assert waiting() == {}
     heard.ai = {"questions": [], "warning_signs": [], "considerations": [], "measurements": [
         {"name": "spo2", "value": 91, "quote": "The finger thing says ninety one percent"},
         {"name": "pulse", "value": 140, "quote": "My pulse was 140 yesterday"}, {"name": "temperature", "value": 39, "quote": "Temperature is 39"}]}
     doc("POST", f"/encounters/{e}/listening/suggest")
-    v = doc("GET", f"/encounters/{e}")["vitals"]
-    assert v["spo2"]["value"] == 91 and set(v) == {"spo2"}  # the past value and the invented quote are left out
+    assert waiting() == {"spo2": 91}  # the past value and the invented quote are left out
     doc("PUT", f"/encounters/{e}/vitals", {"values": {"spo2": None}})
     doc("POST", f"/encounters/{e}/listening/suggest")
-    assert "spo2" not in doc("GET", f"/encounters/{e}")["vitals"]  # what the doctor removed does not come back
+    assert waiting() == {}  # what the doctor dismissed does not come back
 
 
 # --- Reports read by AI ---

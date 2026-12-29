@@ -4,6 +4,7 @@ Template-based on purpose: nothing can appear in a note that was not recorded, a
 """
 from datetime import date
 
+from ..models import HEARD
 from ..schemas import VITAL_LABELS, VITALS
 
 NOT_RECORDED = "Not recorded"
@@ -54,8 +55,8 @@ def soap(patient, age, enc, vitals, questions, conditions, allergies, medication
             obj.append(f"{VITAL_LABELS[k]}: {v[k]:g} {VITALS[k][0]}")
         elif k not in ("weight", "glucose"):
             obj.append(f"{VITAL_LABELS[k]}: not recorded")
-    if heard := [VITAL_LABELS[k] for k, o in vitals.items() if o.verification == "heard"]:
-        obj.append(f"Taken from the recorded conversation: {', '.join(heard)}")
+    if heard := [VITAL_LABELS[k] for k, o in vitals.items() if o.source == HEARD]:
+        obj.append(f"Heard in the conversation and saved by the doctor: {', '.join(heard)}")
     objective = _bullets(obj) + "\n\nExamination: " + (enc.examination.strip() or "not recorded")
     if labs:
         marks = {"high": ", above report range", "low": ", below report range"}

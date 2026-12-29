@@ -1,5 +1,10 @@
 # What changed
 
+## 1.2.1
+
+- Measurements heard in the conversation are filled in automatically, but become part of the record only when the doctor saves them. Values that version 1.2.0 saved by itself in consultations that are still open now wait for the doctor too.
+- A heard value that would raise an alert is pointed out before it is saved.
+
 ## 1.2.0
 
 - Reports, photos and scans are read by AI as soon as they are added.

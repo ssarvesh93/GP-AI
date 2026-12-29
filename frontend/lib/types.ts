@@ -46,6 +46,8 @@ export interface Encounter {
 }
 
 export type VitalKey = "systolic" | "diastolic" | "pulse" | "temperature" | "resp_rate" | "spo2" | "glucose" | "weight";
+/** Heard in the conversation. Not part of the record until the doctor saves it. */
+export interface HeardValue { id: string; value: number; at: string; quote: string }
 export interface Vital { value: number; unit: string; measured_at: string; source: string; verification: string; quote: string }
 
 export interface Alert {
@@ -121,7 +123,7 @@ export interface ConversationSummary {
 }
 export interface Listening {
   speech_off: string; languages: Record<string, string>; listen_only_languages: Record<string, string>;
-  revision: number; recordings: Recording[]; suggestions: LiveSuggestions | null; summary: ConversationSummary | null;
+  revision: number; heard_waiting: string[]; recordings: Recording[]; suggestions: LiveSuggestions | null; summary: ConversationSummary | null;
 }
 export interface HistorySummary {
   id: string; created_at: string; outdated: boolean; provider: string; reviewed_at: string | null; reviewed_by_name: string;
@@ -135,7 +137,7 @@ export interface Mismatches {
 }
 
 export interface Workspace {
-  mismatches: Mismatches; heard_instead: Partial<Record<VitalKey, { value: number; at: string; quote: string }>>;
+  mismatches: Mismatches; heard_waiting: Partial<Record<VitalKey, HeardValue>>; heard_alerts: Pick<Alert, "severity" | "title" | "trigger" | "action">[];
   encounter: Encounter; patient: Patient; allergies: Allergy[]; medications: Medication[]; conditions: Condition[];
   vitals: Partial<Record<VitalKey, Vital>>; missing: string[]; alerts: Alert[]; questions: Question[];
   ai: Partial<Record<"history" | "reasoning", { status: string; error: string; provider: string; model: string; at: string }>>;

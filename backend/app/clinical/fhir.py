@@ -52,7 +52,7 @@ def patient_bundle(db: Session, p: Patient) -> dict:
                         "section": [{"title": k, "text": {"status": "generated", "div": v}} for k, v in s.content.items()]})
     for o in of(Observation):
         if o.replaced_at is None:
-            out.append({"resourceType": "Observation", "id": o.id, "status": "final",
+            out.append({"resourceType": "Observation", "id": o.id, "status": "preliminary" if o.verification == "heard" else "final",
                         "code": {"coding": [{"system": "http://loinc.org", "code": LOINC[o.type]}], "text": o.type}, "subject": subject,
                         "encounter": {"reference": f"Encounter/{o.encounter_id}"}, "effectiveDateTime": o.measured_at.isoformat(),
                         "valueQuantity": {"value": o.value, "unit": o.unit}})

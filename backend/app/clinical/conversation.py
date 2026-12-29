@@ -12,7 +12,7 @@ from ..crypto import decrypt_bytes, encrypt_bytes, sha256
 from ..db import new_id
 from ..models import (AIInteraction, Allergy, Condition, ConversationSummary, Encounter, LabResult, Medication, MedicationOrder,
                       Patient, PatientSummary, Recording, RecordingPart)
-from ..services import current_vitals, dump, names, patient_age, rows
+from ..services import current_vitals, dump, heard_waiting, names, patient_age, rows
 
 RATE, MAX_SECONDS, QUIET = 16000, 30, 250  # QUIET: peak level below which there is nothing to transcribe
 MAX_VISITS = 40
@@ -100,7 +100,8 @@ def listening(db: Session, enc: Encounter) -> dict:
     who = names(db, [summary.reviewed_by] if summary else [])
     made_by = db.get(AIInteraction, summary.interaction_id) if summary else None
     return {
-        "revision": enc.revision,  # tells the screen that a spoken value has been saved to the consultation
+        "revision": enc.revision,
+        "heard_waiting": sorted(o.id for o in heard_waiting(db, enc).values()),  # tells the screen that a value was heard
         "speech_off": speech.unavailable(),
         "languages": speech.LANGUAGES, "listen_only_languages": speech.LISTEN_ONLY,
         "recordings": [dump(r) | {

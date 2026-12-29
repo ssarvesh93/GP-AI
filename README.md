@@ -73,7 +73,7 @@ On a Mac or Linux, use `python3`. For several people, put a space between the ad
 2. Talk as usual. Every few seconds the sound is saved in the patient's record and turned into English text, from English, Hindi, Marathi, Konkani and most other Indian languages.
 3. Choose **Show suggestions** when you want to read what the AI suggests. It stays hidden until then.
 4. Choose **Let the AI ask** and the app speaks that question to the patient in their language. The patient can speak or type the answer, and you confirm it.
-5. Say measurements aloud, such as "oxygen is 94" or "temperature is 101". They are saved under Examination by themselves, marked **Heard**, and checked by the safety rules at once. A value you typed is never replaced. You are offered the spoken one instead.
+5. Say measurements aloud, such as "oxygen is 94" or "temperature is 101". They are filled in under Examination, marked **Heard, not saved**. Check them and choose **Save**, or correct or dismiss them. Nothing becomes part of the record until you do. If a heard value would raise an alert, you are told at once
 6. Choose **Stop recording**. A summary of the conversation is written. Correct it, then approve it.
 7. **Patient summary** shows a summary of the whole history. It is stored, and written again only when the record has changed.
 
