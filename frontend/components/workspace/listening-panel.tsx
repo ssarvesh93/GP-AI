@@ -2,6 +2,7 @@
 import { Check, Ear, Lightbulb, MessageCircleQuestion, Mic, Pencil, Plus, RefreshCw, Square, Trash2, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { serverFetch } from "@/lib/gate";
 import { dateTime, time } from "@/lib/format";
 import { micProblem } from "@/lib/recorder";
 import type { ConversationSummary, Recording, Workspace } from "@/lib/types";
@@ -67,7 +68,7 @@ function Audio({ rec }: { rec: Recording }) {
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   if (url) return <audio controls autoPlay src={url} aria-label="Recording" />;
   return <Button small icon={<Ear size={16} aria-hidden />} busy={!!busy} onClick={() => go("a", async () => {
-    const r = await fetch(`/api/recordings/${rec.id}/audio`, { cache: "no-store" });
+    const r = await serverFetch(`/api/recordings/${rec.id}/audio`);
     if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? "The recording could not be opened.");
     setUrl(URL.createObjectURL(await r.blob()));
   })}>Listen to the recording</Button>;

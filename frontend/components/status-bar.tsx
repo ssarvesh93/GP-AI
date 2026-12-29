@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { serverFetch } from "@/lib/gate";
 import { Button, Notice } from "./ui";
 
 /** Once a minute, asks whether GP-AI was updated and whether there is a notice for everybody. It never reloads the page by itself. */
@@ -11,7 +12,7 @@ export function StatusBar() {
     const ask = async () => {
       if (document.visibilityState !== "visible") return;
       try {
-        const r = await fetch("/api/status", { cache: "no-store" });
+        const r = await serverFetch("/api/status");
         if (!r.ok) return;
         const s = await r.json() as { version: string; notice: string };
         first.current ||= s.version;

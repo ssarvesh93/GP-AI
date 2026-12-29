@@ -201,22 +201,34 @@ def tunnel_program() -> Path:
     return file
 
 
+def note_sign_in(line: str):
+    """Keeps only the time and result of Cloudflare's email check. The rest of its log can hold addresses, so it is never stored."""
+    found = re.search(r"authOutcome=(\w+)", re.sub(r"\x1b\[\d*m", "", line))
+    if found and found[1] != "session_valid":
+        try:
+            with (ROOT / ".tools" / "sharing.log").open("a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {found[1]}\n")
+        except OSError:
+            pass  # a full disk must not stop the sharing
+
+
 def open_tunnel(emails: list[str], group: dict) -> tuple[subprocess.Popen, str]:
     """Starts the tunnel and returns its address. Cloudflare admits only these emails, after a code sent to them."""
     program = tunnel_program()
     config = ROOT / ".tools" / "tunnel.yml"
     config.write_text("# Left empty on purpose, so that other Cloudflare settings on this computer are not used.\n")
     allowed = [part for e in emails for part in ("--allowed-mail", e)]
-    process = subprocess.Popen([program, "--config", config, "--no-autoupdate", "tunnel", "--url", "http://127.0.0.1:3000", *allowed],
+    process = subprocess.Popen([program, "--config", config, "--no-autoupdate", "tunnel", "--loglevel", "debug", "--url", "http://127.0.0.1:3000", *allowed],
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **group)
     lines, address, ready = [], [], threading.Event()
 
     def read():
         for line in process.stdout:  # keeps reading for as long as it runs, or the program would stall
             if address:
+                note_sign_in(line)
                 continue
             lines.append(line.strip())
-            if found := re.search(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com", line):
+            if found := re.search(r"https://(?!api\.|login\.)[a-z0-9-]+\.trycloudflare\.com", line):
                 address.append(found.group(0))
                 ready.set()
         ready.set()

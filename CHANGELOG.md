@@ -1,5 +1,10 @@
 # What changed
 
+## 1.2.2
+
+- When Cloudflare asks a doctor for the email code again, the app says so and continues afterwards without losing typed text. Before, it said that GP-AI was not available.
+- While the app is shared, `.tools/sharing.log` notes when a sign-in is accepted or refused, without names or addresses.
+
 ## 1.2.1
 
 - Measurements heard in the conversation are filled in automatically, but become part of the record only when the doctor saves them. Values that version 1.2.0 saved by itself in consultations that are still open now wait for the doctor too.

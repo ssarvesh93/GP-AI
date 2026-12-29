@@ -64,7 +64,7 @@ On a Mac or Linux, use `python3`. For several people, put a space between the ad
 - Your computer must stay awake and online, with the terminal open. The link stops when you stop the app, and it changes every time.
 - They use your Sarvam credit, and everything they enter is stored on your computer.
 - The first use downloads Cloudflare's free `cloudflared` program. No account is needed. Traffic passes through Cloudflare, under its [terms](https://www.cloudflare.com/website-terms/).
-- After about four hours they may need to reload the page and enter a new code.
+- Cloudflare asks for a new code after four hours at most, sometimes sooner. The app then shows "Confirm your email again". What they typed stays on the screen. They should open the link in Chrome, Edge or Safari itself, not inside WhatsApp or Gmail.
 - This is for testing with invented patients. It is not a way to run a clinic.
 
 ## Listening to a consultation

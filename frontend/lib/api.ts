@@ -1,3 +1,5 @@
+import { GateClosed, serverFetch } from "./gate";
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public field?: string) {
     super(message);
@@ -29,9 +31,10 @@ export async function api<T = unknown>(path: string, options: { method?: string;
   }
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { method: options.method ?? (payload ? "POST" : "GET"), headers, body: payload, cache: "no-store" });
-  } catch {
-    throw new ApiError(0, "Cannot reach GP-AI. Check that the backend is running, then try again.");
+    res = await serverFetch(`/api${path}`, { method: options.method ?? (payload ? "POST" : "GET"), headers, body: payload });
+  } catch (e) {
+    if (e instanceof GateClosed) throw new ApiError(0, e.message);
+    throw new ApiError(0, "Cannot reach GP-AI. Check your internet connection and try again. If it still fails, ask the person who runs GP-AI whether it is switched on.");
   }
   const out = (res.headers.get("x-ai-credit") ?? "") as CreditOut;
   // An answer that is not JSON comes from the web server itself, which knows nothing about credit.
@@ -40,7 +43,7 @@ export async function api<T = unknown>(path: string, options: { method?: string;
   if (!res.ok) {
     if (res.status === 401 && !quiet) window.dispatchEvent(new Event(SESSION_ENDED));
     // The dev proxy answers 500 without JSON when the backend is not running.
-    throw new ApiError(res.status, data?.detail ?? "Cannot reach the GP-AI backend. Check that it is running.", data?.field);
+    throw new ApiError(res.status, data?.detail ?? "GP-AI is not answering. Ask the person who runs it to check that it is still running, then try again.", data?.field);
   }
   return data as T;
 }

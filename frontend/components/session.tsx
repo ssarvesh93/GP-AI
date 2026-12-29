@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { api, credit, type CreditOut, errorText, SESSION_ENDED } from "@/lib/api";
+import { gate } from "@/lib/gate";
 import { setTimeZone } from "@/lib/format";
 import { STILL_HERE } from "@/lib/use-listening";
 import type { Me } from "@/lib/types";
@@ -71,6 +72,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [router]);
   useEffect(() => { reload(); }, [reload]);
+  // The first request was refused by Cloudflare's email check. Once the email is confirmed, the page can open.
+  useEffect(() => error ? gate.watch(() => { if (!gate.closed()) reload(); }) : undefined, [error, reload]);
 
   useEffect(() => {
     const end = () => setLocked(true);
@@ -94,7 +97,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const mustSetUp = me?.mfa_setup_required && path !== "/settings";
   useEffect(() => { if (mustSetUp) router.replace("/settings"); }, [mustSetUp, router]);
 
-  if (error) return <main className="entry"><div className="sheet stack"><h1>GP-AI is not available</h1><p>{error}</p><Button kind="primary" onClick={reload}>Try again</Button></div></main>;
+  if (error) return <main className="entry"><div className="sheet stack"><h1>GP-AI is not available</h1><p>{error}</p><Button kind="primary" onClick={() => window.location.reload()}>Try again</Button></div></main>;
   if (!me || mustSetUp) return <Loading />;
   return (
     <MeContext value={{ me, reload, creditOut }}>
