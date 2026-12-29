@@ -65,6 +65,7 @@ Set `DATABASE_URL` in `backend/.env` and run `python -m app.manage migrate`. Bac
 | An AI review did not finish | Check the key and `AI_PROVIDER` in `backend/.env`, then restart. The rest of the consultation keeps working. |
 | The microphone is blocked | Allow it from the icon beside the web address. Open the app at `http://localhost:3000`, not at the network address. |
 | "Not been turned into text" | The sound is safe. Check the key, the credit in your Sarvam account and the internet, then choose Turn it into text. |
+| The internet address could not be opened | Check the internet connection. Some office or college networks block Cloudflare tunnels, so try a phone hotspot. |
 | Forgotten password | An administrator opens Admin, People, Reset password and shares the link. |
 
 ## Before real patients

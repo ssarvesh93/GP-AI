@@ -41,7 +41,23 @@ Stop the app, run `git pull` in the `GP-AI` folder, and start it again with the 
 
 ### On a phone or tablet
 
-Connect it to the same Wi-Fi, then add `--lan` to the start command. The terminal shows the address to open. Browsers block the microphone there, because the address is not `https`. Use the microphone on the computer that runs the app.
+Connect it to the same Wi-Fi, then add `--lan` to the start command. The terminal shows the address to open. Browsers block the microphone there, because the address is not `https`. Use the microphone on the computer that runs the app, or use `--share`, below.
+
+### Let someone elsewhere test it over the internet
+
+Start the app with the other person's email address:
+
+```
+py start.py --share doctor@example.com
+```
+
+On a Mac or Linux, use `python3`. For several people, put a space between the addresses. The terminal then shows an `https` link and a short message to send them. They enter their email, receive a code from Cloudflare, and are in. The microphone works, because the link is secure. Nobody else can get in.
+
+- Your computer must stay awake and online, with the terminal open. The link stops when you stop the app, and it changes every time.
+- They use your Sarvam credit, and everything they enter is stored on your computer.
+- The first use downloads Cloudflare's free `cloudflared` program. No account is needed. Traffic passes through Cloudflare, under its [terms](https://www.cloudflare.com/website-terms/).
+- After about four hours they may need to reload the page and enter a new code.
+- This is for testing with invented patients. It is not a way to run a clinic.
 
 ## Listening to a consultation
 

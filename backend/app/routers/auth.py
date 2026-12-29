@@ -57,7 +57,7 @@ def _open_session(db: Session, request: Request, response: Response, user: User,
                         expires_at=utcnow() + timedelta(hours=cfg.session_max_hours),
                         device=request.headers.get("user-agent", "")[:200]))
     response.set_cookie(COOKIE, token, max_age=cfg.session_max_hours * 3600, httponly=True, samesite="strict",
-                        secure=cfg.is_production, path="/")
+                        secure=cfg.is_production or request.headers.get("origin", "").startswith("https://"), path="/")
 
 
 @router.get("/registration")

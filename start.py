@@ -3,16 +3,22 @@
   python start.py             start the app, with fictional demo patients on the first run
   python start.py --no-demo   first run without demo data
   python start.py --lan       also open the app to phones and tablets on the same Wi-Fi
+  python start.py --share doctor@example.com
+                              let this person, and nobody else, open the app over the internet
 """
 import argparse
 import hashlib
 import os
+import platform
+import re
 import secrets
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tarfile
+import threading
 import time
 import urllib.request
 import venv
@@ -77,6 +83,73 @@ def setup(demo: bool):
         run(PY, "-m", "app.manage", "seed-demo")
 
 
+# Cloudflare's own program for a temporary https address. The version is fixed and the download is checked against these sums.
+TUNNEL = "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/"
+TUNNEL_FILES = {
+    ("Windows", "amd64"): ("cloudflared-windows-amd64.exe", "6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264"),
+    ("Darwin", "amd64"): ("cloudflared-darwin-amd64.tgz", "f64432dc7b116f78f70853900cc2bb2fd8bc2d9b38acd704b23dcdce2cacfa97"),
+    ("Darwin", "arm64"): ("cloudflared-darwin-arm64.tgz", "9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3"),
+    ("Linux", "amd64"): ("cloudflared-linux-amd64", "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2"),
+    ("Linux", "arm64"): ("cloudflared-linux-arm64", "4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947"),
+}
+
+
+def tunnel_program() -> Path:
+    system, machine = platform.system(), platform.machine().lower()
+    # Windows on ARM runs the ordinary Windows program.
+    chip = "arm64" if machine in ("arm64", "aarch64") and system != "Windows" else "amd64"
+    if (system, chip) not in TUNNEL_FILES:
+        stop("Sharing over the internet is not available on this computer.")
+    name, digest = TUNNEL_FILES[system, chip]
+    folder = ROOT / ".tools"
+    folder.mkdir(exist_ok=True)
+    file = folder / name
+    if not file.exists() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+        print("Downloading Cloudflare's sharing program (about 55 MB, once).")
+        try:
+            with urllib.request.urlopen(TUNNEL + name, timeout=120) as r:
+                data = r.read()
+        except OSError as e:
+            stop(f"The download failed ({e}). Check your internet connection and try again.")
+        if hashlib.sha256(data).hexdigest() != digest:
+            stop("The downloaded file is not the one expected, so it was not used. Try again.")
+        file.write_bytes(data)
+    if name.endswith(".tgz"):
+        with tarfile.open(file) as t:
+            (folder / "cloudflared").write_bytes(t.extractfile("cloudflared").read())
+        file = folder / "cloudflared"
+    file.chmod(0o755)
+    return file
+
+
+def open_tunnel(emails: list[str], group: dict) -> tuple[subprocess.Popen, str]:
+    """Starts the tunnel and returns its address. Cloudflare admits only these emails, after a code sent to them."""
+    program = tunnel_program()
+    config = ROOT / ".tools" / "tunnel.yml"
+    config.write_text("# Left empty on purpose, so that other Cloudflare settings on this computer are not used.\n")
+    allowed = [part for e in emails for part in ("--allowed-mail", e)]
+    process = subprocess.Popen([program, "--config", config, "--no-autoupdate", "tunnel", "--url", "http://127.0.0.1:3000", *allowed],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **group)
+    lines, address, ready = [], [], threading.Event()
+
+    def read():
+        for line in process.stdout:  # keeps reading for as long as it runs, or the program would stall
+            if address:
+                continue
+            lines.append(line.strip())
+            if found := re.search(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com", line):
+                address.append(found.group(0))
+                ready.set()
+        ready.set()
+
+    threading.Thread(target=read, daemon=True).start()
+    ready.wait(60)
+    if not address:
+        end(process)
+        stop("The internet address could not be opened. Nothing is shared.\n" + "\n".join(lines[-3:]))
+    return process, address[0]
+
+
 def end(process: subprocess.Popen):
     if process.poll() is None:
         if WINDOWS:
@@ -94,7 +167,13 @@ def main():
     p.add_argument("--no-demo", action="store_true")
     p.add_argument("--lan", action="store_true")
     p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--share", nargs="+", metavar="EMAIL")
     args = p.parse_args()
+    emails = [e.strip().lower() for text in args.share or [] for e in text.split(",") if e.strip()]
+    if args.share and not (emails and all(re.fullmatch(r"[^@\s*,]+@[a-z0-9-]+(\.[a-z0-9-]+)+", e) for e in emails)):
+        stop("After --share, type the full email address of each person who may open the app, for example: --share doctor@example.com")
+    if args.share and args.lan:
+        stop("Use --share or --lan, not both.")
     if sys.version_info < (3, 11):
         stop("GP-AI needs Python 3.11 or newer: https://www.python.org/downloads/")
     node = shutil.which("node")
@@ -112,8 +191,14 @@ def main():
         address, host = lan_address(), "0.0.0.0"
         env["DEV_ORIGINS"] = address
     group = {} if WINDOWS else {"start_new_session": True}
-    api = subprocess.Popen([PY, "-m", "uvicorn", "app.main:app", "--port", "8000", "--log-level", "warning"], cwd=BACKEND, **group)
-    web = subprocess.Popen([node, "node_modules/next/dist/bin/next", "dev", "-H", host, "-p", "3000"], cwd=FRONTEND, env=env, **group)
+    tunnel, api_env, mode = None, dict(os.environ), "dev"
+    if args.share:
+        print("Preparing the shared version. This takes about a minute.")
+        run(node, "node_modules/next/dist/bin/next", "build", cwd=FRONTEND)
+        tunnel, address = open_tunnel(emails, group)
+        api_env["APP_URL"], mode = address, "start"  # invitation links must open for the person elsewhere
+    api = subprocess.Popen([PY, "-m", "uvicorn", "app.main:app", "--port", "8000", "--log-level", "warning"], cwd=BACKEND, env=api_env, **group)
+    web = subprocess.Popen([node, "node_modules/next/dist/bin/next", mode, "-H", host, "-p", "3000"], cwd=FRONTEND, env=env, **group)
     closing = [getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]  # SIGHUP: the terminal was closed
     for s in closing:
         signal.signal(s, lambda *_: sys.exit(0))
@@ -131,18 +216,33 @@ def main():
             print("\nGP-AI is ready: http://localhost:3000")
             if args.lan:
                 print(f"On your phone or tablet: http://{address}:3000  (fictional patients only)")
+            if args.share:
+                print(f"""
+Send this to {", ".join(emails)}:
+
+  1. Open {address}
+  2. Type your email address. Cloudflare emails you a code. Enter it.
+  3. Choose "Register as a doctor". Use invented patients only.
+
+Nobody with a different email address can get in. Keep this computer awake, online and this window open.
+The link stops when you stop the app, and it is different each time.""")
             print("Press Ctrl+C here to stop it.\n")
             if not args.no_browser:
                 webbrowser.open("http://localhost:3000")
             break
         while api.poll() is None and web.poll() is None:
             time.sleep(1)
+            if tunnel and tunnel.poll() is not None:
+                print("\nThe internet link has closed. The app still works on this computer. Stop and start again for a new link.")
+                tunnel = None
         print("One part of GP-AI stopped. The message above says why.")
     except KeyboardInterrupt:
         print("\nStopping GP-AI.")
     finally:
         for s in (signal.SIGINT, *closing):
             signal.signal(s, signal.SIG_IGN)  # a second Ctrl+C must not leave a server running
+        if tunnel:
+            end(tunnel)
         end(web)
         end(api)
 

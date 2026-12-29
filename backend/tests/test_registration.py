@@ -47,3 +47,10 @@ def test_admin_registers_a_doctor(boss):
                                   "qualification": "MBBS", "specialty": "Paediatrics"})
     u = next(u for u in boss("GET", "/admin/users") if u["email"] == "new@a.test")
     assert (u["council"], u["qualification"], u["specialty"]) == ("Goa Medical Council", "MBBS", "Paediatrics")
+
+
+def test_sign_in_cookie_is_https_only_when_opened_over_https(people):
+    body = {"email": "doctor@a.test", "password": "correct horse battery"}
+    for origin, secure in (("https://x.trycloudflare.com", True), ("http://localhost:3000", False)):
+        r = client().post("/api/auth/login", json=body, headers={"Origin": origin})
+        assert r.json() == {"step": "done"} and ("secure" in r.headers["set-cookie"].lower()) is secure
