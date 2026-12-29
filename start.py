@@ -5,9 +5,13 @@
   python start.py --lan       also open the app to phones and tablets on the same Wi-Fi
   python start.py --share doctor@example.com
                               let this person, and nobody else, open the app over the internet
+  python start.py --update    get the newest version, then start. Records are copied before the database changes
+  python start.py --undo-update
+                              go back to the version before, keeping the records
 """
 import argparse
 import hashlib
+import json
 import os
 import platform
 import re
@@ -78,9 +82,84 @@ def setup(demo: bool):
         text = (BACKEND / ".env.example").read_text(encoding="utf-8")
         env.write_text(text.replace("ENCRYPTION_KEYS=\n", f"ENCRYPTION_KEYS={secrets.token_urlsafe(48)}\n"), encoding="utf-8")
         print("Created backend/.env with a new encryption key. Keep a private copy of this file.")
+    remember_older()
     run(PY, "-m", "app.manage", "migrate")
     if demo:
         run(PY, "-m", "app.manage", "seed-demo")
+
+
+# --- Versions, for --update and --undo-update ---
+
+VERSIONS = ROOT / ".tools" / "versions.json"  # the versions that ran here, newest last: [{"commit": ..., "schema": ...}]
+
+
+def git(*args) -> str | None:
+    """The answer of a git command, or None if git is missing or refuses."""
+    if not (program := shutil.which("git")):
+        return None
+    r = subprocess.run([program, *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def schema() -> str:
+    r = subprocess.run([str(PY), "-m", "app.manage", "schema"], cwd=BACKEND, capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def versions() -> list[dict]:
+    try:
+        return json.loads(VERSIONS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def remember(commit: str | None, database: str):
+    found = versions()
+    if commit and database and (not found or found[-1]["commit"] != commit):
+        VERSIONS.parent.mkdir(exist_ok=True)
+        VERSIONS.write_text(json.dumps([*found, {"commit": commit, "schema": database}][-20:], indent=1), encoding="utf-8")
+
+
+def remember_older():
+    """On the first start after `git pull` from a version that kept no list, git still knows which version that was."""
+    if not versions() and (older := git("rev-parse", "ORIG_HEAD")) and older != git("rev-parse", "HEAD") \
+            and git("merge-base", "--is-ancestor", older, "HEAD") is not None:
+        remember(older, schema())
+
+
+def update(rest: list[str]):
+    before = git("rev-parse", "HEAD")
+    if not before:
+        stop("This folder was not made with git, so it cannot be updated this way. See docs/OPERATIONS.md.")
+    print("Looking for a newer version.")
+    if git("pull", "--ff-only") is None:
+        stop("The new version could not be fetched, and nothing was changed. Check the internet connection. "
+             "If you changed files yourself, run `git status` to see them.")
+    after = git("rev-parse", "HEAD")
+    print("You already have the newest version." if after == before else "Updated. What changed is in CHANGELOG.md.")
+    # From here on the new version's own start.py must run.
+    command = [sys.executable, str(ROOT / "start.py"), *rest]
+    if not WINDOWS:
+        os.execv(sys.executable, command)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is for the app, which then closes by itself
+    sys.exit(subprocess.run(command).returncode)
+
+
+def undo_update():
+    here = git("rev-parse", "HEAD")
+    target = next((v for v in reversed(versions()) if v["commit"] != here), None)
+    if not here or not target:
+        stop("There is no earlier version to go back to on this computer.")
+    own = set((git("diff", "--name-only", "HEAD") or "").splitlines()) & set((git("diff", "--name-only", "HEAD", target["commit"]) or "").splitlines())
+    if own:
+        stop(f"You changed these files yourself, so going back would lose your changes: {', '.join(sorted(own))}")
+    print("Going back to the version before. Your records are copied first.")
+    run(PY, "-m", "app.manage", "downgrade", target["schema"])
+    if git("reset", "--keep", target["commit"]) is None:
+        run(PY, "-m", "app.manage", "migrate")
+        stop("The version before could not be restored, so nothing was changed.")
+    VERSIONS.write_text(json.dumps([v for v in versions() if v["commit"] != here], indent=1), encoding="utf-8")
+    print("Done. Start it with: python start.py\nTo get the newest version again later: git pull")
 
 
 # Cloudflare's own program for a temporary https address. The version is fixed and the download is checked against these sums.
@@ -168,6 +247,8 @@ def main():
     p.add_argument("--lan", action="store_true")
     p.add_argument("--no-browser", action="store_true")
     p.add_argument("--share", nargs="+", metavar="EMAIL")
+    p.add_argument("--update", action="store_true")
+    p.add_argument("--undo-update", action="store_true")
     args = p.parse_args()
     emails = [e.strip().lower() for text in args.share or [] for e in text.split(",") if e.strip()]
     if args.share and not (emails and all(re.fullmatch(r"[^@\s*,]+@[a-z0-9-]+(\.[a-z0-9-]+)+", e) for e in emails)):
@@ -185,6 +266,10 @@ def main():
         if port_is_busy(port):
             stop(f"Port {port} is already in use. GP-AI may already be running. Close the other window and try again.")
 
+    if args.undo_update:
+        return undo_update()
+    if args.update:
+        return update([a for a in sys.argv[1:] if a != "--update"])
     setup(demo=not args.no_demo)
     env, host, address = dict(os.environ), "127.0.0.1", ""
     if args.lan:
@@ -214,6 +299,7 @@ def main():
                 time.sleep(0.5)
                 continue
             print("\nGP-AI is ready: http://localhost:3000")
+            remember(git("rev-parse", "HEAD"), schema())
             if args.lan:
                 print(f"On your phone or tablet: http://{address}:3000  (fictional patients only)")
             if args.share:

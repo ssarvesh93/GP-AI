@@ -10,7 +10,7 @@ from ..services import rows
 from .conversation import transcript
 
 LOINC = {"systolic": "8480-6", "diastolic": "8462-4", "pulse": "8867-4", "temperature": "8310-5", "resp_rate": "9279-1",
-         "spo2": "59408-5", "weight": "29463-7"}
+         "spo2": "59408-5", "weight": "29463-7", "glucose": "2339-0"}
 ENCOUNTER_STATUS = {"draft": "in-progress", "under_review": "in-progress", "finalized": "finished"}
 
 

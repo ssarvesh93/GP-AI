@@ -5,6 +5,7 @@ backend/storage/
 backend/*.db
 backend/*.db-*
 backend/backups/
+backend/notice.txt
 # python
 .venv/
 __pycache__/

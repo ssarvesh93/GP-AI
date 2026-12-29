@@ -126,7 +126,7 @@ def test_suggestions_hide_identity_and_the_doctor_decides_what_is_asked(doc, vis
     heard.say = "Zubeida says she has had a stiff neck and fever. Call 98765 43210"
     record(doc, e, sound(), stop=False)
     heard.ai = {"warning_signs": [], "questions": [{"text": "Any rash?", "reason": "Fever"}, {"text": "Any travel?", "reason": "Exposure"}],
-                "considerations": [{"text": "Check for meningism", "reason": "Neck stiffness was said"}]}
+                "considerations": [{"text": "Check for meningism", "reason": "Neck stiffness was said"}], "measurements": []}
     s = doc("POST", f"/encounters/{e}/listening/suggest")["suggestions"]
     assert s["warning_signs"][0]["text"] == "Fever with neck stiffness" and len(s["questions"]) == 2
     asked = json.dumps(heard.sent[-1][1]["json"])

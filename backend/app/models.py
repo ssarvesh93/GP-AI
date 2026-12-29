@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Boolean, Date, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, ClinicOwned, EncryptedText, JSONText, new_id, utcnow
@@ -23,6 +23,10 @@ class Clinic(IdMixin, Base):
     timezone: Mapped[str] = mapped_column(String(60), default="Asia/Kolkata")
     hfr_id: Mapped[str] = mapped_column(String(60), default="")
     privacy_notice_version: Mapped[str] = mapped_column(String(40), default="draft-1")
+    city: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    district: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    state: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    country: Mapped[str] = mapped_column(String(80), default="India", server_default="India")
     next_patient_no: Mapped[int] = mapped_column(Integer, default=1)
 
 
@@ -98,6 +102,13 @@ class Patient(IdMixin, ClinicOwned, Base):
     phone_hash: Mapped[str | None] = mapped_column(String(64), index=True)
     email: Mapped[str | None] = mapped_column(EncryptedText)
     address: Mapped[str | None] = mapped_column(EncryptedText)
+    # Where the patient lives, in separate fields. The two that say most about a person are encrypted.
+    locality: Mapped[str | None] = mapped_column(EncryptedText)
+    pin_code: Mapped[str | None] = mapped_column(EncryptedText)
+    city: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    district: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    state: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    country: Mapped[str] = mapped_column(String(80), default="", server_default="")
     abha_id: Mapped[str | None] = mapped_column(EncryptedText)
     abha_hash: Mapped[str | None] = mapped_column(String(64), index=True)
     abha_status: Mapped[str] = mapped_column(String(20), default="not_provided")
@@ -206,7 +217,9 @@ class Observation(IdMixin, ClinicOwned, Base):
     unit: Mapped[str] = mapped_column(String(20))
     measured_at: Mapped[datetime]
     source: Mapped[str] = mapped_column(String(60), default="Doctor entry")
+    # confirmed | heard (saved from the conversation) | not_used (heard, but the doctor had typed a value)
     verification: Mapped[str] = mapped_column(String(20), default="confirmed")
+    heard: Mapped[str | None] = mapped_column(EncryptedText)  # the words a heard value came from
     entered_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
     replaced_at: Mapped[datetime | None]  # set when a newer value was entered; the old one is kept
 
@@ -243,6 +256,17 @@ class SafetyAlert(IdMixin, ClinicOwned, Base):
     disposition: Mapped[str] = mapped_column(Text, default="")
     acknowledged_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
     acknowledged_at: Mapped[datetime | None]
+
+
+class SafetyLimit(IdMixin, ClinicOwned, Base):
+    """A limit this clinic has changed. Rows are never edited, so every earlier limit stays on record."""
+    __tablename__ = "safety_limits"
+    key: Mapped[str] = mapped_column(String(40), index=True)
+    value: Mapped[float] = mapped_column(Float)
+    reason: Mapped[str] = mapped_column(String(500))
+    set_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    replaced_at: Mapped[datetime | None]
+    replaced_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
 
 
 # --- AI ------------------------------------------------------------------------------
@@ -360,6 +384,11 @@ class Document(IdMixin, ClinicOwned, Base):
     extraction: Mapped[str] = mapped_column(String(20))  # extracted | manual_review
     extraction_note: Mapped[str] = mapped_column(String(300), default="")
     report_date: Mapped[date | None] = mapped_column(Date)
+    analysis: Mapped[dict[str, Any] | None] = mapped_column(JSONText)  # what the AI read, unchecked until reviewed
+    analysis_status: Mapped[str] = mapped_column(String(12), default="none", server_default="none")  # none | running | done | failed
+    analysis_error: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    analysis_reviewed_by: Mapped[str | None] = mapped_column(String(32))  # a user; no key, so that the update only adds columns
+    analysis_reviewed_at: Mapped[datetime | None]
     uploaded_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
 
 
@@ -439,6 +468,41 @@ class Message(IdMixin, ClinicOwned, Base):
     error: Mapped[str] = mapped_column(String(300), default="")
     sent_at: Mapped[datetime | None]
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+
+
+# --- Cases without identity, for spotting illness by area ----------------------------------
+
+class CaseRecord(ClinicOwned, Base):
+    """One finalized consultation with everything that names the patient left out.
+
+    It holds no patient, consultation, doctor or time: only the week, an age band and an area. `case_key` is a keyed hash
+    that lets an amendment replace its own row; it cannot be turned back into a consultation without the encryption key.
+    """
+    __tablename__ = "case_records"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    case_key: Mapped[str] = mapped_column(String(64), unique=True)
+    week: Mapped[date] = mapped_column(Date, index=True)  # the Monday
+    age_band: Mapped[str] = mapped_column(String(10))
+    sex: Mapped[str] = mapped_column(String(12))
+    locality: Mapped[str] = mapped_column(String(80), default="")
+    pin_area: Mapped[str] = mapped_column(String(3), default="")  # first three digits only
+    city: Mapped[str] = mapped_column(String(80), default="")
+    district: Mapped[str] = mapped_column(String(80), default="", index=True)
+    state: Mapped[str] = mapped_column(String(80), default="", index=True)
+    country: Mapped[str] = mapped_column(String(80), default="", index=True)
+    place_source: Mapped[str] = mapped_column(String(10))  # patient | clinic | unknown
+    code_list: Mapped[str] = mapped_column(String(20))  # version of the list that produced the codes
+
+
+class CaseCode(ClinicOwned, Base):
+    """A symptom, diagnosis or medicine of one case, as a code from data/illness_codes.json. Never free text."""
+    __tablename__ = "case_codes"
+    __table_args__ = (UniqueConstraint("case_id", "kind", "code"), Index("ix_case_codes_kind_code", "kind", "code"))
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    case_id: Mapped[str] = mapped_column(ForeignKey("case_records.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # symptom | diagnosis | medicine_taken | medicine_given
+    code: Mapped[str] = mapped_column(String(60))
+    certainty: Mapped[str] = mapped_column(String(10), default="stated")  # stated | suspected
 
 
 # --- Governance ----------------------------------------------------------------------

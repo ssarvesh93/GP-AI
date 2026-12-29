@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     ai_timeout_seconds: float = 60
     sarvam_api_key: str = ""
     sarvam_model: str = "sarvam-105b"
+    sarvam_vision_model: str = "gemma4"  # reads photos and scans; sarvam-105b reads text only
     sarvam_speech_model: str = "saaras:v4"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-opus-5-6"
@@ -48,6 +49,12 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = 10
 
+    # Photos and scanned pages are sent to the AI as pictures, with whatever is printed on them. false: only typed-text reports are read.
+    ai_read_images: bool = True
+
+    # Turns off one feature without a new version, for example while a fault is being fixed. Comma-separated names from FEATURES.
+    features_off: str = ""
+
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
@@ -61,6 +68,13 @@ class Settings(BaseSettings):
         return self.is_production or self.require_mfa
 
     @model_validator(mode="after")
+    def _known_features(self):
+        unknown = {f.strip() for f in self.features_off.split(",") if f.strip()} - set(FEATURES)
+        if unknown:
+            raise ValueError(f"FEATURES_OFF has an unknown name: {', '.join(sorted(unknown))}. Use: {', '.join(FEATURES)}.")
+        return self
+
+    @model_validator(mode="after")
     def _safe_production(self):
         if self.is_production:
             if DEV_SECRET in self.encryption_keys:
@@ -68,6 +82,13 @@ class Settings(BaseSettings):
             if self.database_url.startswith("sqlite"):
                 raise ValueError("SQLite is for local development only. Set DATABASE_URL to PostgreSQL.")
         return self
+
+
+FEATURES = ("listening", "spoken_values", "report_reading", "mismatch_check", "area_monitor")
+
+
+def feature_on(name: str) -> bool:
+    return name not in {f.strip() for f in get_settings().features_off.split(",")}
 
 
 @lru_cache

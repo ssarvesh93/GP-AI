@@ -1,5 +1,6 @@
 """Recorded conversations, live suggestions and summaries."""
 import base64
+import logging
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy import delete, update
@@ -10,16 +11,18 @@ from ..ai.builtin import statements
 from ..ai.deidentify import scrub
 from ..ai.gateway import run_task
 from ..audit import record
-from ..clinical import conversation, safety
+from ..clinical import conversation, safety, spoken
 from ..clinical.conversation import current_summary, listening, parts_of, patient_summary_out, record_hash, transcript, whole_record
+from ..config import feature_on
 from ..crypto import sha256
 from ..db import utcnow
-from ..models import (AIInteraction, ConversationSummary, Encounter, HistoryQuestion, Patient, PatientSummary, PrivacyRecord, Recording,
+from ..models import (AIInteraction, ConversationSummary, Encounter, HistoryQuestion, Observation, Patient, PatientSummary, PrivacyRecord, Recording,
                       RecordingPart)
-from ..schemas import AskIn, LineIn, Reason, RecordingStart, SpeechIn, SummaryEdit, SummaryRequest
+from ..schemas import VITALS, AskIn, LineIn, Reason, RecordingStart, SpeechIn, SummaryEdit, SummaryRequest
 from ..security import Current, doctor, get_db, get_or_404
-from ..services import open_encounter, patient_age, rows, workspace
+from ..services import HEARD, open_encounter, patient_age, rows, save_heard, workspace
 
+log = logging.getLogger("gpai.listening")
 router = APIRouter(tags=["listening"])
 MAX_PARTS = 2000
 LIVE_CHARS, FULL_CHARS = 12_000, 120_000  # how much of a transcript is sent for suggestions and for a summary
@@ -45,6 +48,8 @@ def read(encounter_id: str, cur: Current = Depends(doctor), db: Session = Depend
 
 @router.post("/encounters/{encounter_id}/recordings", status_code=201)
 def start(encounter_id: str, body: RecordingStart, cur: Current = Depends(doctor), db: Session = Depends(get_db)):
+    if not feature_on("listening"):
+        raise HTTPException(409, "Listening is switched off for now. You can go on with your own notes.")
     enc = open_encounter(db, encounter_id)
     for old in rows(db, Recording, Recording.encounter_id == enc.id, Recording.status == "recording"):
         old.status, old.stopped_at = "stopped", utcnow()  # left open by a closed window
@@ -55,6 +60,30 @@ def start(encounter_id: str, body: RecordingStart, cur: Current = Depends(doctor
                          status="granted", detail="Conversation recorded and turned into text", recorded_by=cur.user.id))
     record(db, "recording.start", user=cur.user, entity="recording", entity_id=rec.id, detail={"language": body.language})
     return _done(db, enc) | {"recording_id": rec.id}
+
+
+def _listen_for_values(db: Session, enc: Encounter, cur: Current, readings: dict) -> None:
+    """Saves measurements that were spoken. The words are already saved, so a clash with another save only means trying again."""
+    if not readings or not feature_on("spoken_values"):
+        return
+    for _ in range(3):
+        db.expire_all()
+        enc = db.get(Encounter, enc.id)
+        if enc.status != "draft":
+            return
+        try:
+            save_heard(db, enc, cur, readings)
+            db.commit()
+            return
+        except HTTPException:  # someone saved at the same moment
+            db.rollback()
+    log.warning("Spoken values were not saved because the consultation kept changing")
+
+
+def _new_values(db: Session, rec: Recording, seq: int) -> dict:
+    """Measurements completed by this piece. The piece before it is read too, because a sentence can be cut in two."""
+    parts = {p.seq: p.text or "" for p in rows(db, RecordingPart, RecordingPart.recording_id == rec.id, RecordingPart.status == "done")}
+    return spoken.new_readings(parts.get(seq - 1, "") if seq <= MAX_PARTS else "", parts.get(seq, ""))
 
 
 def _transcribe(db: Session, part: RecordingPart, data: bytes, language: str) -> None:
@@ -94,6 +123,8 @@ def add_part(recording_id: str, seq: int = Query(ge=1, le=MAX_PARTS), file: Uplo
     db.commit()
     if not silent:
         _transcribe(db, part, data, rec.language)
+        db.commit()
+        _listen_for_values(db, enc, cur, _new_values(db, rec, seq))
     db.expire_all()
     return _done(db, enc)
 
@@ -107,8 +138,11 @@ def add_line(recording_id: str, body: LineIn, cur: Current = Depends(doctor), db
         raise HTTPException(409, "This recording was deleted.")
     # Typed lines count down from the top, so they never take the number of a piece of audio on its way.
     used = [p.seq for p in rows(db, RecordingPart, RecordingPart.recording_id == rec.id, RecordingPart.seq > MAX_PARTS)]
-    db.add(RecordingPart(recording_id=rec.id, seq=max(used, default=MAX_PARTS) + 1, text=body.text, status="done", language="en-IN"))
+    seq = max(used, default=MAX_PARTS) + 1
+    db.add(RecordingPart(recording_id=rec.id, seq=seq, text=body.text, status="done", language="en-IN"))
     record(db, "recording.line", user=cur.user, entity="recording", entity_id=rec.id)
+    db.commit()
+    _listen_for_values(db, enc, cur, _new_values(db, rec, seq))
     return _done(db, enc)
 
 
@@ -131,8 +165,10 @@ def transcribe_again(recording_id: str, cur: Current = Depends(doctor), db: Sess
     if reason := speech.unavailable():
         raise HTTPException(409, reason)
     for p in [p for p in parts_of(db, [rec]) if p.storage_key and p.status in ("waiting", "failed")][:5]:
+        seq = p.seq
         _transcribe(db, p, conversation.load_audio(cur.clinic.id, p), rec.language)
         db.commit()
+        _listen_for_values(db, enc, cur, _new_values(db, rec, seq))
     db.expire_all()
     return _done(db, enc)
 
@@ -165,6 +201,8 @@ def remove(recording_id: str, body: Reason, cur: Current = Depends(doctor), db: 
     db.execute(delete(ConversationSummary).where(ConversationSummary.encounter_id == enc.id).execution_options(synchronize_session=False))
     db.execute(update(AIInteraction).where(AIInteraction.encounter_id == enc.id, AIInteraction.task.in_(["listen", "conversation"]))
                .values(output=None, status="deleted").execution_options(synchronize_session=False))
+    db.execute(update(Observation).where(Observation.encounter_id == enc.id, Observation.source == HEARD).values(heard=None)
+               .execution_options(synchronize_session=False))  # the values stay, the patient's words do not
     db.add(PrivacyRecord(patient_id=enc.patient_id, kind="recording_agreement", notice_version=cur.clinic.privacy_notice_version,
                          status="withdrawn", detail="Recording deleted", recorded_by=cur.user.id))
     record(db, "recording.delete", user=cur.user, entity="recording", entity_id=rec.id, detail={"pieces": len(parts)})
@@ -196,7 +234,25 @@ def suggest(encounter_id: str, cur: Current = Depends(doctor), db: Session = Dep
     found = safety.evaluate(safety.Facts(age=patient_age(patient), sex=patient.sex, text=statements(heard)))
     result.output = result.output | {"warning_signs": [
         {"text": rule.title, "reason": f"{finding}. {rule.action}"} for rule, finding in found] + result.output["warning_signs"]}
+    readings = _missed_values(db, enc, result.output.get("measurements", []), heard)
+    db.commit()
+    _listen_for_values(db, enc, cur, readings)
     return _done(db, enc)
+
+
+def _missed_values(db: Session, enc: Encounter, measurements: list[dict], heard: str) -> dict:
+    """Measurements the AI noticed in unusual wording. They only fill a gap: a type that ever had a value here is left alone,
+    so a value the doctor removed or corrected does not come back."""
+    known = {o.type for o in rows(db, Observation, Observation.encounter_id == enc.id)}
+    out = {}
+    for m in measurements:
+        value = round((m["value"] - 32) * 5 / 9, 1) if m["name"] == "temperature" and m["value"] > 45 else m["value"]
+        _, low, high = VITALS[m["name"]]
+        if m["name"] not in known and low <= value <= high and spoken.confirmed_by(m["quote"], m["value"], heard):
+            out[m["name"]] = spoken.Reading(m["name"], value, m["quote"][:300], 0)
+    if ("systolic" in out) != ("diastolic" in out) or out.get("systolic", (0, 1))[1] <= out.get("diastolic", (0, 0))[1]:
+        out.pop("systolic", None), out.pop("diastolic", None)
+    return out
 
 
 @router.post("/encounters/{encounter_id}/listening/ask")

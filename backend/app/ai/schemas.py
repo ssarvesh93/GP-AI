@@ -65,11 +65,19 @@ class Point(Strict):
     reason: str = Field(description="What was said or recorded that led to this.")
 
 
+class Measurement(Strict):
+    """A measurement of this patient, taken now and said aloud."""
+    name: Literal["systolic", "diastolic", "pulse", "temperature", "resp_rate", "spo2", "weight", "glucose"]
+    value: float
+    quote: str = Field(description="The exact words from the transcript that contain the number.")
+
+
 class ListenOutput(Strict):
     """Suggestions for the doctor while the conversation is going on."""
     warning_signs: list[Point] = Field(description="Only warning features that were actually said or recorded.")
     questions: list[ProposedQuestion]
     considerations: list[Point] = Field(description="Conditions or checks the doctor may want to think about.")
+    measurements: list[Measurement] = Field(description="Readings taken from the patient during this conversation. Empty when there are none.")
 
     @model_validator(mode="after")
     def _check(self):
@@ -100,3 +108,57 @@ class PatientHistoryOutput(Strict):
     visits: list[VisitSummary]
     results: list[str]
     to_check: list[str] = Field(description="Gaps, contradictions, overdue follow-up and unverified items.")
+
+
+class ReportValue(Strict):
+    name: str = Field(description="The test name as printed.")
+    value: str = Field(description="The result exactly as printed, without the unit.")
+    unit: str
+    range_from: float | None = Field(description="Lower end of the reference range printed on this report, or null.")
+    range_to: float | None = Field(description="Upper end of the reference range printed on this report, or null.")
+
+
+class ReportFinding(Strict):
+    text: str
+    importance: Literal["urgent", "important", "routine"]
+
+
+class ReportOutput(Strict):
+    """One uploaded report, scan or photo, read for the doctor."""
+    kind: Literal["lab_report", "imaging_report", "scan_image", "ecg", "prescription", "discharge_summary", "other"]
+    readable: bool = Field(description="False when the file is too unclear to read, or is not a medical document.")
+    name_printed: str = Field(description="The patient name printed on the document, or an empty string. Used only to compare, then thrown away.")
+    report_date: str = Field(description="Date of the test or sample as YYYY-MM-DD, or an empty string.")
+    summary: str = Field(description="Two to four sentences a doctor can read in seconds.")
+    values: list[ReportValue]
+    findings: list[ReportFinding] = Field(description="Most important first. Up to 10.")
+    fits_case: list[str] = Field(description="How this fits, or does not fit, with the symptoms and findings of this consultation.")
+    to_check: list[str] = Field(description="Anything unclear, cut off, contradictory or that needs a specialist to read.")
+
+    @model_validator(mode="after")
+    def _check(self):
+        _no_percentages(self.summary, *(f.text for f in self.findings), *self.fits_case)
+        if len(self.values) > 120 or len(self.findings) > 15:
+            raise ValueError("Output is longer than a doctor can usefully review")
+        return self
+
+
+class Mismatch(Strict):
+    kind: Literal["medicine_and_diagnosis", "medicine_and_patient", "medicine_and_report", "diagnosis_and_findings", "diagnosis_and_report",
+                  "missing_treatment", "other"]
+    severity: Literal["important", "caution"]
+    title: str = Field(description="The mismatch in under 12 words.")
+    detail: str = Field(description="Why these do not fit together, in one or two sentences.")
+    based_on: list[str] = Field(description="The recorded facts that conflict, quoted from the case.")
+    consider: str = Field(description="What the doctor could check or reconsider. Not an order.")
+
+
+class CheckOutput(Strict):
+    mismatches: list[Mismatch]
+
+    @model_validator(mode="after")
+    def _check(self):
+        _no_percentages(*(m.title + " " + m.detail for m in self.mismatches))
+        if len(self.mismatches) > 8:
+            raise ValueError("Output is longer than a doctor can usefully review")
+        return self

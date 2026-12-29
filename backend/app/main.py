@@ -10,7 +10,9 @@ from . import credit
 from .config import get_settings
 from .db import engine
 from .messaging import Scheduler
-from .routers import admin, auth, encounters, labs, listening, patients
+from .notice import read_notice
+from .routers import admin, auth, encounters, labs, limits, listening, patients
+from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("gpai")
@@ -25,7 +27,7 @@ async def lifespan(_: FastAPI):
 
 
 cfg = get_settings()
-app = FastAPI(title="GP-AI API", version="1.0.0", lifespan=lifespan, docs_url=None if cfg.is_production else "/docs",
+app = FastAPI(title="GP-AI API", version=VERSION, lifespan=lifespan, docs_url=None if cfg.is_production else "/docs",
               redoc_url=None, openapi_url=None if cfg.is_production else "/openapi.json")
 
 
@@ -61,7 +63,7 @@ async def unexpected(request: Request, exc: Exception):
     return JSONResponse({"detail": "Something went wrong and your change was not saved. Please try again."}, 500)
 
 
-for r in (auth, patients, encounters, listening, labs, admin):
+for r in (auth, patients, encounters, listening, labs, limits, admin):
     app.include_router(r.router, prefix="/api")
 
 
@@ -69,4 +71,12 @@ for r in (auth, patients, encounters, listening, labs, admin):
 def health():
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
-    return {"status": "ok"}
+    return {"status": "ok", "version": VERSION}
+
+
+@app.get("/api/status", tags=["system"])
+def status():
+    """Asked by every open screen once a minute, signed in or not, so it never keeps a session alive and holds nothing private.
+
+    `version` tells the screen that GP-AI was updated. `notice` is the text of `python -m app.manage notice "..."`."""
+    return {"version": VERSION, "notice": read_notice()}

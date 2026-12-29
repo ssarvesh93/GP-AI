@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..audit import record, verify
 from ..clinical import drugs, safety
 from ..clinical.fhir import patient_bundle
-from ..config import get_settings
+from ..config import FEATURES, feature_on, get_settings
 from ..db import engine, utcnow
 from ..messaging import send_account_link
 from ..models import (AIInteraction, AuditEvent, Incident, KnowledgeSource, LabResult, LoginSession, Membership, Message,
@@ -19,7 +19,8 @@ from ..models import (AIInteraction, AuditEvent, Incident, KnowledgeSource, LabR
 from ..schemas import (ClinicPatch, IncidentClose, IncidentIn, InviteUser, KnowledgeIn, KnowledgeStatus, MemberPatch, Reason,
                        SubscriptionPatch)
 from ..security import Current, admin, current, get_db, get_or_404, issue_link, operations
-from ..services import dump, names, rows
+from ..services import clinic_limits, dump, names, rows
+from ..version import VERSION
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -215,12 +216,13 @@ def approve_knowledge(source_id: str, cur: Current = Depends(current), db: Sessi
 
 
 @router.get("/rules")
-def rules(cur: Current = Depends(current)):
+def rules(cur: Current = Depends(current), db: Session = Depends(get_db)):
+    limits = clinic_limits(db)
     active = {r.id for r in safety.active_rules()}
     src = drugs.get_source()
     return {"status": safety.RULE_STATUS, "drug_source": {"name": src.name, "version": src.version},
-            "rules": [{k: getattr(r, k) for k in ("id", "severity", "title", "condition", "action", "source", "version", "effective_from", "owner", "adult_only")}
-                      | {"active": r.id in active} for r in safety.RULES]}
+            "rules": [{k: getattr(r, k) for k in ("id", "severity", "title", "action", "source", "version", "effective_from", "owner", "adult_only")}
+                      | {"active": r.id in active, "condition": safety.describe(r, limits)} for r in safety.RULES]}
 
 
 @router.post("/incidents", status_code=201)
@@ -263,6 +265,7 @@ def system(cur: Current = Depends(operations), db: Session = Depends(get_db)):
     folder: Path = cfg.storage_dir / cur.clinic.id
     backups = sorted((cfg.storage_dir.parent / "backups").glob("gpai-*.zip"))
     return {
+        "version": VERSION, "features_off": [f for f in FEATURES if not feature_on(f)],
         "environment": cfg.environment, "database": engine.dialect.name, "database_ms": db_ms,
         "storage_mb": round(sum(f.stat().st_size for f in folder.glob("*")) / 1e6, 1) if folder.exists() else 0,
         "last_backup": backups[-1].name if backups else None, "mfa_required": cfg.mfa_required,

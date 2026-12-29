@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from ..ai.gateway import run_task
 from ..audit import record
-from ..clinical import drugs, notes
+from ..clinical import areas, drugs, notes
 from ..clinical.conversation import current_summary
+from ..config import feature_on
 from ..db import utcnow
 from ..messaging import TEMPLATE, TEMPLATE_VERSION, clinic_today, deliver, reminder_text
 from ..models import (AIInteraction, ClinicalNote, Condition, Document, Encounter, EncounterVersion, HistoryQuestion, LabResult,
@@ -16,7 +17,7 @@ from ..models import (AIInteraction, ClinicalNote, Condition, Document, Encounte
 from ..schemas import (VITALS, Acknowledge, CheckReview, EncounterCreate, EncounterPatch, NoteEdit, OrderIn, QuestionIn,
                        QuestionMode, QuestionPatch, Reason, ReminderIn, SuggestionAction, VitalsIn)
 from ..security import Current, active_doctor, doctor, get_db, get_or_404
-from ..services import (blockers, current_vitals, dump, latest_notes, medication_context, names, note_blockers, open_encounter,
+from ..services import (blockers, current_vitals, dump, latest_notes, medication_context, mismatches, names, note_blockers, open_encounter,
                         patient_age, rows, run_safety, touch, workspace)
 
 router = APIRouter(tags=["encounters"])
@@ -59,6 +60,12 @@ def dashboard(cur: Current = Depends(doctor), db: Session = Depends(get_db)):
         "reports": [who(d.patient_id) | {"id": d.id, "filename": d.filename, "encounter_id": d.encounter_id} for d in pending],
         "alerts": [who(a.patient_id) | {"id": a.id, "encounter_id": a.encounter_id, "title": a.title, "trigger": a.trigger} for a in alerts[:20]],
     }
+
+
+@router.get("/dashboard/areas")
+def area_monitor(cur: Current = Depends(doctor), db: Session = Depends(get_db)):
+    """The small monitor of illnesses and symptoms seen at this clinic. It reads only the cases without identity."""
+    return areas.monitor(db, cur.clinic, clinic_today(cur.clinic)) if feature_on("area_monitor") else None
 
 
 @router.post("/encounters", status_code=201)
@@ -244,6 +251,28 @@ def decide(encounter_id: str, suggestion_id: str, body: SuggestionAction, cur: C
     return _done(db, enc)
 
 
+@router.post("/encounters/{encounter_id}/mismatches")
+def check_together(encounter_id: str, cur: Current = Depends(doctor), db: Session = Depends(get_db)):
+    """The AI looks for medicines, diagnosis, findings and reports that do not fit together."""
+    if not feature_on("mismatch_check"):
+        raise HTTPException(409, "The AI mismatch check is switched off for now. The fixed checks still run.")
+    enc = open_encounter(db, encounter_id)
+    before = mismatches(db, enc)
+    if not before["worth_checking"]:
+        raise HTTPException(422, "Enter a diagnosis or a medicine first.")
+    result = run_task(db, enc, cur, "check", extra={"already_shown": [f["title"] for f in before["fixed"]]})
+    if result.status == "ok":
+        # What the doctor has already answered is not asked again while the same mismatch stands.
+        answered = {s.content.get("title", "").lower(): s for s in rows(db, Suggestion, Suggestion.encounter_id == enc.id, Suggestion.kind == "mismatch")
+                    if s.action != "pending"}
+        result.output = result.output | {"basis": before["basis"]}
+        for i, item in enumerate(result.output["mismatches"]):
+            old = answered.get(item["title"].lower())
+            db.add(Suggestion(interaction_id=result.id, encounter_id=enc.id, kind="mismatch", position=i, content=item, action=old.action if old else "pending",
+                              note=old.note if old else "", acted_by=old.acted_by if old else None, acted_at=old.acted_at if old else None))
+    return _done(db, enc)
+
+
 # --- Medicines -----------------------------------------------------------------------
 
 @router.get("/drugs")
@@ -332,7 +361,8 @@ def _draft_notes(db: Session, enc: Encounter, cur: Current) -> None:
             rows(db, HistoryQuestion, HistoryQuestion.encounter_id == enc.id, order=HistoryQuestion.position),
             rows(db, Condition, Condition.patient_id == patient.id, Condition.status == "active"), allergies, meds,
             rows(db, LabResult, LabResult.document_id.in_(docs), LabResult.status == "confirmed"), orders,
-            rows(db, Suggestion, Suggestion.encounter_id == enc.id)),
+            rows(db, Suggestion, Suggestion.encounter_id == enc.id),
+            rows(db, Document, Document.encounter_id == enc.id, Document.analysis_reviewed_at.is_not(None))),
         "instructions": notes.instructions(enc, orders),
     }
     existing = latest_notes(db, enc.id)
@@ -413,10 +443,11 @@ def finalize(encounter_id: str, cur: Current = Depends(doctor), db: Session = De
     db.refresh(enc)
     number = len(rows(db, EncounterVersion, EncounterVersion.encounter_id == enc.id)) + 1
     snap = workspace(db, enc)
-    keep = ("encounter", "vitals", "alerts", "questions", "orders", "medication_check", "notes", "labs", "allergies", "medications", "conditions")
+    keep = ("encounter", "vitals", "alerts", "questions", "orders", "medication_check", "notes", "labs", "allergies", "medications", "conditions", "documents")
     talk = current_summary(db, enc.id)
     db.add(EncounterVersion(encounter_id=enc.id, number=number, snapshot={k: snap[k] for k in keep} | {"conversation_summary": dump(talk) if talk else None}, reason=enc.amendment_reason,
                             author_id=cur.user.id))
+    areas.store_case(db, enc, cur.clinic)
     record(db, "encounter.finalize", user=cur.user, entity="encounter", entity_id=enc.id, detail={"version": number})
     return _done(db, enc)
 
@@ -430,6 +461,7 @@ def amend(encounter_id: str, body: Reason, cur: Current = Depends(doctor), db: S
     enc.status, enc.amendment_reason, enc.finalized_at, enc.finalized_by = "draft", body.reason, None, None
     for m in rows(db, Message, Message.encounter_id == enc.id, Message.status == "scheduled"):
         m.status, m.error = "cancelled", "Consultation reopened for amendment."
+    areas.remove_case(db, enc)  # stored again, corrected, when the amendment is finalized
     record(db, "encounter.amend", user=cur.user, entity="encounter", entity_id=enc.id)
     return _done(db, enc)
 

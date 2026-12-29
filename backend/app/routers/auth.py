@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import record
 from ..clinics import add_clinic
-from ..config import get_settings
+from ..config import FEATURES, feature_on, get_settings
 from ..crypto import sha256
 from ..db import utcnow
 from ..messaging import send_account_link
@@ -42,11 +42,14 @@ def me_payload(cur: Current) -> dict:
         "registration": {"number": cur.membership.registration_no, "verified": cur.membership.registration_verified,
                          "council": cur.membership.council, "qualification": cur.membership.qualification, "specialty": cur.membership.specialty},
         "clinic": {"id": cur.clinic.id, "name": cur.clinic.name, "timezone": cur.clinic.timezone,
+                   "city": cur.clinic.city, "district": cur.clinic.district, "state": cur.clinic.state, "country": cur.clinic.country,
                    "address": cur.clinic.address, "phone": cur.clinic.phone,
                    "privacy_notice_version": cur.clinic.privacy_notice_version},
         "subscription_status": cur.subscription_status,
         "mfa_setup_required": cfg.mfa_required and not cur.user.mfa_enabled,
         "environment": cfg.environment, "ai_provider": cfg.ai_provider, "messaging_mode": cfg.messaging_mode,
+        "features": {f: feature_on(f) for f in FEATURES},
+        "pictures_to_ai": cfg.ai_read_images,
         "idle_minutes": cfg.session_idle_minutes,
     }
 
@@ -75,7 +78,8 @@ def register(body: RegisterDoctor, request: Request, response: Response, db: Ses
     user = User(email=body.email, name=body.name)
     validate_password(body.password, user)
     user.password_hash = hash_password(body.password)
-    clinic = add_clinic(db, body.clinic_name, actor="Doctor registration", address=body.clinic_address, phone=body.phone)
+    clinic = add_clinic(db, body.clinic_name, actor="Doctor registration", address=body.clinic_address, phone=body.phone,
+                        city=body.clinic_city, district=body.clinic_district, state=body.clinic_state, country=body.clinic_country)
     db.add(user)
     db.flush()
     db.add(Membership(user_id=user.id, clinic_id=clinic.id, roles=["admin", "doctor"], registration_no=body.registration_no,

@@ -20,7 +20,7 @@ def medicine_line(o) -> str:
                                  f"for {o.duration}" if o.duration else ""] if x)
 
 
-def soap(patient, age, enc, vitals, questions, conditions, allergies, medications, labs, orders, suggestions) -> dict[str, str]:
+def soap(patient, age, enc, vitals, questions, conditions, allergies, medications, labs, orders, suggestions, reports=()) -> dict[str, str]:
     who = f"{int(age)}-year-old {SEX.get(patient.sex, 'patient')}" if age is not None else "Patient, age not recorded"
     duration = f" for {enc.duration_value} {enc.duration_unit}" if enc.duration_value is not None else " (duration not recorded)"
     complaint = enc.complaint.strip() or "no complaint recorded"
@@ -49,16 +49,22 @@ def soap(patient, age, enc, vitals, questions, conditions, allergies, medication
                    else "Blood pressure: incomplete reading")
     else:
         obj.append("Blood pressure: not recorded")
-    for k in ("pulse", "temperature", "resp_rate", "spo2", "weight"):
+    for k in ("pulse", "temperature", "resp_rate", "spo2", "weight", "glucose"):
         if k in v:
             obj.append(f"{VITAL_LABELS[k]}: {v[k]:g} {VITALS[k][0]}")
-        elif k != "weight":
+        elif k not in ("weight", "glucose"):
             obj.append(f"{VITAL_LABELS[k]}: not recorded")
+    if heard := [VITAL_LABELS[k] for k, o in vitals.items() if o.verification == "heard"]:
+        obj.append(f"Taken from the recorded conversation: {', '.join(heard)}")
     objective = _bullets(obj) + "\n\nExamination: " + (enc.examination.strip() or "not recorded")
     if labs:
         marks = {"high": ", above report range", "low": ", below report range"}
         objective += "\n\nReviewed results:\n" + _bullets(
             f"{r.analyte}: {r.value_text} {r.unit}{marks.get(r.flag, '')} ({r.report_date or 'date not recorded'})" for r in labs)
+
+    if reports:
+        objective += "\n\nReports read by software and checked by the doctor:\n" + _bullets(
+            f"{d.report_date or 'Date not recorded'}: {d.analysis['summary']}" for d in reports)
 
     assess = ["Working diagnosis (doctor): " + (enc.assessment.strip() or "not recorded")]
     chosen = [s for s in suggestions if s.kind == "differential" and s.action in ("accepted", "modified")]

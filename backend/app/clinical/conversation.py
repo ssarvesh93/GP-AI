@@ -100,6 +100,7 @@ def listening(db: Session, enc: Encounter) -> dict:
     who = names(db, [summary.reviewed_by] if summary else [])
     made_by = db.get(AIInteraction, summary.interaction_id) if summary else None
     return {
+        "revision": enc.revision,  # tells the screen that a spoken value has been saved to the consultation
         "speech_off": speech.unavailable(),
         "languages": speech.LANGUAGES, "listen_only_languages": speech.LISTEN_ONLY,
         "recordings": [dump(r) | {

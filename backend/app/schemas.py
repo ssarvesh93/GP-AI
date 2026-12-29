@@ -11,6 +11,7 @@ Long = Annotated[str, StringConstraints(max_length=20000)]
 Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254,
                                          pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
 Channel = Literal["sms", "email", "whatsapp"]
+Place = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
 
 
 class Body(BaseModel):
@@ -38,6 +39,10 @@ class RegisterDoctor(Body):
     registration_no: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
     clinic_name: Required
     clinic_address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+    clinic_city: Place = ""
+    clinic_district: Place = ""
+    clinic_state: Place = ""
+    clinic_country: Place = "India"
     declaration: Literal[True]
 
 
@@ -68,6 +73,12 @@ class PatientIn(Body):
     phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^(\+?[0-9][0-9 \-]{6,18})?$")] = ""
     email: Email | Literal[""] = ""
     address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+    locality: Place = ""
+    city: Place = ""
+    district: Place = ""
+    state: Place = ""
+    country: Place = ""
+    pin_code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^([A-Za-z0-9][A-Za-z0-9 \-]{2,9})?$")] = ""
     abha_id: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
     family_history: Long = ""
     social_history: Long = ""
@@ -153,15 +164,15 @@ class EncounterPatch(Body):
 # Physically possible ranges. Outside these, the entry is a typing or unit error.
 VITALS = {
     "systolic": ("mmHg", 30, 320), "diastolic": ("mmHg", 10, 220), "pulse": ("/min", 10, 350),
-    "temperature": ("°C", 25, 45), "resp_rate": ("/min", 2, 100), "spo2": ("%", 20, 100), "weight": ("kg", 0.3, 400),
+    "temperature": ("°C", 25, 45), "resp_rate": ("/min", 2, 100), "spo2": ("%", 20, 100), "weight": ("kg", 0.3, 400), "glucose": ("mg/dL", 10, 1500),
 }
 VITAL_LABELS = {"systolic": "Systolic BP", "diastolic": "Diastolic BP", "pulse": "Pulse", "temperature": "Temperature",
-                "resp_rate": "Respiratory rate", "spo2": "SpO₂", "weight": "Weight"}
+                "resp_rate": "Respiratory rate", "spo2": "SpO₂", "weight": "Weight", "glucose": "Blood sugar"}
 
 
 class VitalsIn(Body):
     """A set of measurements. Absent values stay absent; null removes a value entered by mistake."""
-    values: dict[Literal["systolic", "diastolic", "pulse", "temperature", "resp_rate", "spo2", "weight"], float | None]
+    values: dict[Literal["systolic", "diastolic", "pulse", "temperature", "resp_rate", "spo2", "weight", "glucose"], float | None]
     measured_at: AwareDatetime | None = None
 
     @model_validator(mode="after")
@@ -274,6 +285,10 @@ class ClinicPatch(Body):
     name: Required | None = None
     address: Short | None = None
     phone: Annotated[str, StringConstraints(max_length=40)] | None = None
+    city: Place | None = None
+    district: Place | None = None
+    state: Place | None = None
+    country: Place | None = None
     timezone: Brief | None = None
     hfr_id: Brief | None = None
     privacy_notice_version: Annotated[str, StringConstraints(min_length=1, max_length=40)] | None = None
@@ -344,3 +359,11 @@ class SummaryEdit(Body):
 
 class SummaryRequest(Body):
     refresh: bool = False
+
+
+# --- Alert limits and AI reading of reports ----------------------------------------------------
+
+class LimitChange(Body):
+    """New values by limit. null goes back to the default."""
+    values: dict[Annotated[str, StringConstraints(max_length=40)], float | None] = Field(min_length=1)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]

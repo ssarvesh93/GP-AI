@@ -10,17 +10,18 @@ from ..audit import record
 from ..clinical.knowledge import retrieve
 from ..config import get_settings
 from ..db import new_id
-from ..models import (AIInteraction, Allergy, Condition, Encounter, HistoryQuestion, LabResult, Medication, Patient)
+from ..models import (AIInteraction, Allergy, Condition, Document, Encounter, HistoryQuestion, LabResult, Medication,
+                      MedicationOrder, Patient)
 from ..security import Current, get_or_404
 from ..services import current_vitals, patient_age, rows
 from . import providers
-from .deidentify import build_context
+from .deidentify import build_context, scrub
 from .prompts import PROMPT_VERSION
-from .schemas import ConversationOutput, HistoryOutput, ListenOutput, PatientHistoryOutput, ReasoningOutput
+from .schemas import CheckOutput, ConversationOutput, HistoryOutput, ListenOutput, PatientHistoryOutput, ReasoningOutput, ReportOutput
 
 log = logging.getLogger("gpai.ai")
 SCHEMAS = {"history": HistoryOutput, "reasoning": ReasoningOutput, "listen": ListenOutput, "conversation": ConversationOutput,
-           "patient": PatientHistoryOutput}
+           "patient": PatientHistoryOutput, "report": ReportOutput, "check": CheckOutput}
 
 
 def _check_references(task: str, output: dict, passages: list[dict]) -> dict:
@@ -35,6 +36,16 @@ def _check_references(task: str, output: dict, passages: list[dict]) -> dict:
     return output
 
 
+def _unchecked_reports(db: Session, enc: Encounter, patient: Patient) -> list[dict]:
+    """What the AI read from reports added to this consultation, so that later answers can use it. Labelled as unchecked until reviewed."""
+    out = []
+    for d in rows(db, Document, Document.encounter_id == enc.id, Document.analysis_status == "done"):
+        a = d.analysis
+        out.append({"reviewed_by_doctor": d.analysis_reviewed_at is not None, "date": str(d.report_date or "not recorded"),
+                    "summary": scrub(a["summary"], patient), "findings": [scrub(f["text"], patient) for f in a["findings"]]})
+    return out[-6:]
+
+
 def _case(db: Session, enc: Encounter, task: str) -> dict:
     patient = get_or_404(db, Patient, enc.patient_id)
     questions = rows(db, HistoryQuestion, HistoryQuestion.encounter_id == enc.id, HistoryQuestion.status != "rejected")
@@ -44,24 +55,37 @@ def _case(db: Session, enc: Encounter, task: str) -> dict:
         rows(db, Allergy, Allergy.patient_id == patient.id, Allergy.status == "active"),
         rows(db, Medication, Medication.patient_id == patient.id, Medication.status.in_(["current", "unverified"])),
         rows(db, LabResult, LabResult.patient_id == patient.id, LabResult.status == "confirmed")[-20:])
+    if task in ("reasoning", "listen", "check") and (found := _unchecked_reports(db, enc, patient)):
+        context["reports_read_by_software"] = found
+    if task in ("report", "check"):
+        context["doctors_working_diagnosis"] = scrub(enc.assessment, patient) or "not recorded"
+    if task == "check":
+        context["plan"] = scrub(enc.plan, patient) or "not recorded"
+        context["tests_ordered"] = scrub(enc.investigations_ordered, patient) or "none recorded"
+        context["medicines_prescribed_now"] = [" ".join(x for x in (o.drug, o.strength, o.dose, o.route, o.frequency, o.duration) if x)
+                                               for o in rows(db, MedicationOrder, MedicationOrder.encounter_id == enc.id)]
     if task in ("history", "listen"):
         context["already_proposed_questions"] = [q["question"] for q in context["answers_to_history_questions"]] + [
             q.text for q in questions if q.answer_status == "unanswered"]
     return context
 
 
-def run_task(db: Session, enc: Encounter, cur: Current, task: str, *, context: dict | None = None, heard: str = "") -> AIInteraction:
-    """`context` replaces the consultation's own case data. `heard` adds a transcript, already stripped of identifiers."""
+def run_task(db: Session, enc: Encounter, cur: Current, task: str, *, context: dict | None = None, heard: str = "",
+             extra: dict | None = None, images: list[bytes] | None = None) -> AIInteraction:
+    """`context` replaces the consultation's own case data. `heard` and `extra` add to it, already stripped of identifiers.
+
+    `images` are JPEG pictures of a report. Nothing can be removed from a picture, so callers send one only when there is no text."""
     cfg = get_settings()
     context = context or _case(db, enc, task)
     if heard:
         context["transcript"] = heard
+    context |= extra or {}
     passages = retrieve(db, " ".join([context["chief_complaint"], context["history"], context["examination"]])) \
         if task == "reasoning" else []
     item = AIInteraction(
         id=new_id(), encounter_id=enc.id, task=task, provider=cfg.ai_provider, model="unknown", prompt_version=PROMPT_VERSION,
         knowledge_version=", ".join(f"{p['title'][:30]} v{p['version']}" for p in passages)[:80],
-        input_hash=hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest(),
+        input_hash=hashlib.sha256(json.dumps(context, sort_keys=True).encode() + b"".join(images or [])).hexdigest(),
         encounter_revision=enc.revision, status="failed", requested_by=cur.user.id)
     db.commit()  # release locks while waiting for the provider
 
@@ -69,7 +93,7 @@ def run_task(db: Session, enc: Encounter, cur: Current, task: str, *, context: d
     try:
         provider = providers.get_provider()
         item.provider, item.model = provider.name, provider.model
-        result = provider.run(task, context, passages, SCHEMAS[task], item.id)
+        result = provider.run(task, context, passages, SCHEMAS[task], item.id, images or [])
         item.model = provider.model
         item.output, item.status = _check_references(task, result.model_dump(), passages), "ok"
     except providers.ProviderError as e:

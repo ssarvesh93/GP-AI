@@ -1,4 +1,5 @@
 """Provider adapters. Clinical code depends only on `Provider`; adding a vendor means adding one class here."""
+import base64
 from typing import Protocol
 
 import httpx
@@ -18,13 +19,17 @@ class Provider(Protocol):
     name: str
     model: str
 
-    def run(self, task: str, context: dict, passages: list[dict], schema: type[BaseModel], request_id: str) -> BaseModel: ...
+    def run(self, task: str, context: dict, passages: list[dict], schema: type[BaseModel], request_id: str,
+            images: list[bytes]) -> BaseModel: ...
 
 
 class SarvamProvider:
-    """Sarvam AI chat completions with a JSON schema. https://docs.sarvam.ai"""
+    """Sarvam AI chat completions with a JSON schema. https://docs.sarvam.ai
+
+    sarvam-105b reads text only, so pictures of reports go to a model on the same service, and the same key, that can see."""
     name = "sarvam"
     url = "https://api.sarvam.ai/v1/chat/completions"
+    vision_url = "https://api.sarvam.ai/v2/chat/completions"
 
     def __init__(self):
         cfg = get_settings()
@@ -32,22 +37,29 @@ class SarvamProvider:
             raise ProviderError("SARVAM_API_KEY is not set in backend/.env.")
         self.model, self._key, self._timeout = cfg.sarvam_model, cfg.sarvam_api_key, cfg.ai_timeout_seconds
 
-    def run(self, task, context, passages, schema, request_id):
+    def run(self, task, context, passages, schema, request_id, images=()):
+        question, url, extra = user_prompt(task, context, passages), self.url, {"reasoning_effort": "low"}
+        if images:
+            self.model, url, extra = get_settings().sarvam_vision_model, self.vision_url, {"temperature": 0.1}
+            question = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(i).decode()}}
+                        for i in images] + [{"type": "text", "text": question}]
         body = {
-            "model": self.model, "max_tokens": 12000, "reasoning_effort": "low",
-            "messages": [{"role": "system", "content": SYSTEM},
-                         {"role": "user", "content": user_prompt(task, context, passages)}],
+            "model": self.model, "max_tokens": 12000, **extra,
+            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}],
             "response_format": {"type": "json_schema", "json_schema": {
                 "name": schema.__name__, "strict": True, "schema": schema.model_json_schema()}},
         }
         for attempt in (1, 2):
             try:
-                r = httpx.post(self.url, json=body, timeout=self._timeout, headers={"api-subscription-key": self._key})
+                r = httpx.post(url, json=body, timeout=self._timeout, headers={"api-subscription-key": self._key})
             except httpx.TimeoutException:
                 raise ProviderError("The AI service took too long to respond.") from None
             except httpx.HTTPError:
                 raise ProviderError("The AI service could not be reached.") from None
             if r.status_code in (429, 500, 502, 503) and attempt == 1:
+                continue
+            if r.status_code == 400 and attempt == 1:
+                body["max_tokens"] = 4096  # the most that Sarvam's Starter plan allows in one answer
                 continue
             break
         if r.status_code in (401, 403):
@@ -82,14 +94,15 @@ class AnthropicProvider:
         self._sdk = anthropic
         self._client = anthropic.Anthropic(api_key=cfg.anthropic_api_key, timeout=cfg.ai_timeout_seconds, max_retries=1)
 
-    def run(self, task, context, passages, schema, request_id):
+    def run(self, task, context, passages, schema, request_id, images=()):
         sdk = self._sdk
+        content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(i).decode()}} for i in images]
         try:
             # If the model's safety filter declines, the API retries on a suitable fallback model.
             r = self._client.beta.messages.parse(
                 betas=["server-side-fallback-2026-07-01"], fallbacks="default",
                 model=self.model, max_tokens=16000, system=SYSTEM, output_config={"effort": "medium"},
-                messages=[{"role": "user", "content": user_prompt(task, context, passages)}],
+                messages=[{"role": "user", "content": [*content, {"type": "text", "text": user_prompt(task, context, passages)}]}],
                 output_format=schema, metadata={"user_id": request_id})
         except sdk.AuthenticationError:
             raise ProviderError("The AI service rejected the API key.") from None

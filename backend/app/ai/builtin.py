@@ -7,8 +7,9 @@ The interface always labels its output as demonstration content.
 import re
 
 from ..clinical.textmatch import affirmed, clauses, mentioned
-from .schemas import (Consideration, ConversationOutput, Differential, HistoryOutput, ListenOutput, PatientHistoryOutput, Point,
-                      ProposedQuestion, ReasoningOutput, VisitSummary)
+from ..clinical.labs import parse
+from .schemas import (CheckOutput, Consideration, ConversationOutput, Differential, HistoryOutput, ListenOutput, PatientHistoryOutput, Point,
+                      ProposedQuestion, ReasoningOutput, ReportFinding, ReportOutput, VisitSummary)
 
 FEVER, COUGH = r"fever\w*|febrile|pyrexia", r"cough\w*"
 BREATH = r"breathless\w*|short(?:ness)? of breath|dyspn(?:o)?ea|breathing"
@@ -137,10 +138,21 @@ class BuiltinProvider:
     name = "builtin"
     model = "demonstration-pack-1"
 
-    def run(self, task, context, passages, schema, request_id):
+    def run(self, task, context, passages, schema, request_id, images=()):
         return {"history": lambda: self._history(context), "reasoning": lambda: self._reasoning(context, passages),
                 "listen": lambda: self._listen(context), "conversation": lambda: self._conversation(context),
-                "patient": lambda: self._patient(context)}[task]()
+                "patient": lambda: self._patient(context), "report": lambda: self._report(context, images),
+                "check": lambda: CheckOutput(mismatches=[])}[task]()  # the fixed checks already cover what this pack knows
+
+    def _report(self, ctx, images) -> ReportOutput:
+        """Lists the results outside their printed range. It cannot see pictures and says so."""
+        found = [] if images else parse(ctx.get("report_text", ""))
+        off = [f"{r['analyte']} {r['value_text']} {r['unit']} is {'above' if r['flag'] == 'high' else 'below'} the printed range" for r in found if r["flag"] in ("high", "low")]
+        return ReportOutput(
+            kind="lab_report" if found else "other", readable=bool(found), name_printed="", report_date="",
+            summary=(f"Demonstration reading, not an AI model. {len(found)} results were found and {len(off)} are outside the printed range." if found else
+                     "The built-in demonstration cannot read this file. Photos, scans and written reports need a real AI service."),
+            values=[], findings=[ReportFinding(text=t, importance="important") for t in off[:10]], fits_case=[], to_check=[])
 
     def _listen(self, ctx) -> ListenOutput:
         heard = ctx.get("transcript", "")
@@ -152,7 +164,7 @@ class BuiltinProvider:
         questions = [ProposedQuestion(text=q, reason=why) for covered, q, why in pool if q.lower() not in asked and not mentioned(everything, covered)]
         thoughts = [Point(text=f"Consider {name[0].lower() + name[1:] if name[1:2].islower() else name}", reason=why)
                     for needs, name, why, *_ in CONDITIONS if all(affirmed(case, n) for n in needs)]
-        return ListenOutput(questions=questions[:5], warning_signs=[], considerations=thoughts[:4])
+        return ListenOutput(questions=questions[:5], warning_signs=[], considerations=thoughts[:4], measurements=[])
 
     def _conversation(self, ctx) -> ConversationOutput:
         heard = ctx.get("transcript", "")

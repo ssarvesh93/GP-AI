@@ -64,7 +64,7 @@ def test_wrong_patient_and_unreadable_files(doc, visit):
     w = _upload(doc, e, b"%PDF-1.4 broken")
     assert w["documents"][1]["extraction"] == "manual_review"
     w = _upload(doc, e, b"\xff\xd8\xff\xe0 photo", "scan.jpg")
-    assert "Enter the values yourself" in w["documents"][2]["extraction_note"]
+    assert "enter values yourself" in w["documents"][2]["extraction_note"]
     d = doc("POST", f"/documents/{w['documents'][2]['id']}/results", {"analyte": "Hb", "value_text": "10", "unit": "g/dL", "ref_low": 12})
     assert (d["labs"][0]["analyte_key"], d["labs"][0]["flag"], d["labs"][0]["certainty"]) == ("haemoglobin", "low", "manual")
 

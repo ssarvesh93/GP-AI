@@ -7,12 +7,12 @@ from sqlalchemy import inspect, select, update
 from sqlalchemy.orm import Session
 
 from .audit import record
-from .clinical import safety
+from .clinical import consistency, safety
 from .crypto import sha256
 from .db import utcnow
 from .models import (AIInteraction, Allergy, ClinicalNote, Condition, Document, Encounter, HistoryQuestion, LabResult,
-                     Medication, MedicationCheck, MedicationOrder, Message, Observation, Patient, Recording, SafetyAlert, Suggestion,
-                     User)
+                     Medication, MedicationCheck, MedicationOrder, Message, Observation, Patient, Recording, SafetyAlert, SafetyLimit,
+                     Suggestion,                     User)
 from .schemas import VITALS
 from .security import Current, get_or_404
 
@@ -73,6 +73,12 @@ def touch(db: Session, enc: Encounter, cur: Current, expected: int | None = None
     db.refresh(enc)
 
 
+def clinic_limits(db: Session) -> dict[str, float]:
+    """The limits in force for this clinic: the defaults, with any the clinic has changed."""
+    own = {x.key: x.value for x in rows(db, SafetyLimit, SafetyLimit.replaced_at.is_(None))}
+    return {k: own.get(k, v) for k, v in safety.DEFAULTS.items()}
+
+
 def run_safety(db: Session, enc: Encounter, cur: Current) -> None:
     """Re-evaluate every rule and reconcile with the alerts already recorded."""
     db.flush()
@@ -80,7 +86,7 @@ def run_safety(db: Session, enc: Encounter, cur: Current) -> None:
     answers = rows(db, HistoryQuestion, HistoryQuestion.encounter_id == enc.id, HistoryQuestion.answer_status == "answered")
     facts = safety.Facts(
         age=patient_age(patient), sex=patient.sex,
-        vitals={k: o.value for k, o in current_vitals(db, enc.id).items()},
+        vitals={k: o.value for k, o in current_vitals(db, enc.id).items()}, limits=clinic_limits(db),
         # "Yes" to "Any chest pain?" carries its meaning in the question, so include both.
         text="\n".join([enc.complaint, enc.history, enc.examination, *(
             f"{a.text}\n{a.answer}" if a.answer.strip().lower().startswith("yes") else a.answer for a in answers)]))
@@ -101,6 +107,45 @@ def run_safety(db: Session, enc: Encounter, cur: Current) -> None:
                detail={"rule": rule_id, "version": version, "severity": rule.severity})
 
 
+HEARD = "Heard in conversation"
+
+
+def save_heard(db: Session, enc: Encounter, cur: Current, readings: dict) -> list[str]:
+    """Saves spoken measurements to the consultation without asking, then runs the safety rules on them.
+
+    A value the doctor typed is never replaced. The spoken one is kept beside it, so the doctor can choose it.
+    """
+    now, existing, saved, offered = utcnow(), current_vitals(db, enc.id), [], []
+    for kind, r in readings.items():
+        old = existing.get(kind)
+        if old and old.value == r.value:
+            continue
+        typed = old is not None and old.source != HEARD
+        if old and not typed:
+            old.replaced_at = now
+        db.add(Observation(encounter_id=enc.id, patient_id=enc.patient_id, type=kind, value=r.value, unit=VITALS[kind][0], measured_at=now,
+                           source=HEARD, verification="not_used" if typed else "heard", heard=r.quote, entered_by=cur.user.id,
+                           replaced_at=now if typed else None))
+        (offered if typed else saved).append(kind)
+    if saved:
+        touch(db, enc, cur)
+        run_safety(db, enc, cur)
+        record(db, "vitals.heard", user=cur.user, entity="encounter", entity_id=enc.id, detail={"fields": saved})
+    if offered:
+        record(db, "vitals.heard_not_used", user=cur.user, entity="encounter", entity_id=enc.id, detail={"fields": offered})
+    return saved
+
+
+def heard_instead(db: Session, enc: Encounter, vitals: dict) -> dict:
+    """Spoken values that differ from what the doctor typed before them."""
+    out = {}
+    for o in rows(db, Observation, Observation.encounter_id == enc.id, Observation.verification == "not_used"):
+        typed = vitals.get(o.type)
+        if typed and typed.value != o.value and o.created_at > typed.created_at:
+            out[o.type] = {"value": o.value, "at": o.created_at, "quote": o.heard or ""}
+    return out
+
+
 def medication_context(db: Session, enc: Encounter):
     orders = rows(db, MedicationOrder, MedicationOrder.encounter_id == enc.id)
     current = rows(db, Medication, Medication.patient_id == enc.patient_id, Medication.status.in_(["current", "unverified"]))
@@ -109,6 +154,41 @@ def medication_context(db: Session, enc: Encounter):
     basis = [[(o.drug, o.strength, o.dose, o.route, o.frequency, o.duration) for o in orders],
              sorted((m.drug, m.status) for m in current), sorted(a.substance for a in allergies), patient.allergy_status]
     return orders, current, allergies, patient, sha256(json.dumps(basis))
+
+
+def mismatches(db: Session, enc: Encounter, vitals: dict | None = None) -> dict:
+    """Fixed checks, then the AI's latest check with the doctor's responses. `basis` changes when either should be looked at again."""
+    patient = get_or_404(db, Patient, enc.patient_id)
+    vitals = vitals if vitals is not None else current_vitals(db, enc.id)
+    orders, current, allergies, _, plan_hash = medication_context(db, enc)
+    conditions = rows(db, Condition, Condition.patient_id == patient.id, Condition.status == "active")
+    answers = rows(db, HistoryQuestion, HistoryQuestion.encounter_id == enc.id, HistoryQuestion.answer_status == "answered")
+    results = {}
+    for r in rows(db, LabResult, LabResult.patient_id == patient.id, LabResult.status == "confirmed"):
+        old = results.get(r.analyte_key)
+        if not old or (r.report_date or date.min) >= (old.report_date or date.min):
+            results[r.analyte_key] = r
+    values = {k: o.value for k, o in vitals.items()}
+    fixed = consistency.check(consistency.Case(
+        age=patient_age(patient), sex=patient.sex, diagnosis=enc.assessment,
+        findings="\n".join([enc.complaint, enc.history, enc.examination, *(
+            f"{a.text}\n{a.answer}" if a.answer.strip().lower().startswith("yes") else a.answer for a in answers)]),
+        conditions=[c.name for c in conditions], vitals=values, limits=clinic_limits(db),
+        labs={k: (r.flag, f"{r.analyte} {r.value_text} {r.unit}".strip() + (f", {r.report_date}" if r.report_date else "")) for k, r in results.items()},
+        medicines=[(o.drug, True) for o in orders] + [(m.drug, False) for m in current]))
+    read = [(d.id, d.analysis["at"]) for d in rows(db, Document, Document.encounter_id == enc.id, Document.analysis_status == "done")]
+    basis = sha256(json.dumps([plan_hash, enc.assessment, enc.complaint, enc.history, enc.examination, enc.plan, values, sorted(c.name for c in conditions),
+                               sorted((k, r.value_text) for k, r in results.items()), read], default=str))
+    checks = rows(db, AIInteraction, AIInteraction.encounter_id == enc.id, AIInteraction.task == "check")
+    good = next((i for i in reversed(checks) if i.status == "ok"), None)
+    items = rows(db, Suggestion, Suggestion.interaction_id == good.id, order=Suggestion.position) if good else []
+    return {
+        "fixed": fixed, "status": consistency.STATUS, "basis": basis,
+        "worth_checking": bool(enc.assessment.strip() or orders),
+        "ai": {"at": good.created_at, "provider": good.provider, "outdated": good.output.get("basis") != basis,
+               "items": [{"id": s.id, "action": s.action, "note": s.note, **s.content} for s in items]} if good else None,
+        "ai_error": checks[-1].error if checks and checks[-1].status == "failed" else "",
+    }
 
 
 def missing_information(enc: Encounter, vitals: dict) -> list[str]:
@@ -201,7 +281,8 @@ def workspace(db: Session, enc: Encounter) -> dict:
         "allergies": [dump(a) for a in allergies], "medications": [dump(m) for m in meds],
         "conditions": [dump(c) for c in rows(db, Condition, Condition.patient_id == enc.patient_id, Condition.status == "active")],
         "vitals": {k: {"value": o.value, "unit": VITALS[k][0], "measured_at": o.measured_at, "source": o.source,
-                       "verification": o.verification} for k, o in vitals.items()},
+                       "verification": o.verification, "quote": o.heard or ""} for k, o in vitals.items()},
+        "heard_instead": heard_instead(db, enc, vitals),
         "missing": missing_information(enc, vitals),
         "alerts": [dump(a) | {"acknowledged_by_name": who.get(a.acknowledged_by, "")} for a in alerts],
         "questions": [dump(q) for q in rows(db, HistoryQuestion, HistoryQuestion.encounter_id == enc.id,
@@ -215,6 +296,7 @@ def workspace(db: Session, enc: Encounter) -> dict:
             "output": good.output, "suggestions": [dump(s) for s in suggestions]},
         "documents": [dump(d, "storage_key", "checksum") for d in documents], "labs": [lab_out(r) for r in labs],
         "orders": [dump(o) for o in orders],
+        "mismatches": mismatches(db, enc, vitals),
         "medication_check": dump(check, "plan_hash") | {"outdated": check.plan_hash != plan_hash} if check and orders else None,
         "notes": {k: dump(n) | {"outdated": n.source_revision != enc.revision,
                                 "approved_by_name": who.get(n.approved_by, "")} for k, n in notes.items()},

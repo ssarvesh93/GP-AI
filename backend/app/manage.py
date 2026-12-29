@@ -10,18 +10,87 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import func, select
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from sqlalchemy import func, select, text
 
 from .audit import record
+from .clinical import areas
 from .clinics import add_clinic
 from .config import BACKEND_DIR, get_settings
-from .db import SessionLocal
+from .db import Base, SessionLocal, engine
 from .models import Clinic, Membership, User
+from .notice import write_notice
 from .security import issue_link
 
 
+KEEP_BEFORE_UPDATE = 10  # automatic copies; those you make yourself are never removed
+
+
+def _config() -> Config:
+    return Config(str(BACKEND_DIR / "alembic.ini"))
+
+
+def schema() -> tuple[str | None, str]:
+    """The database's own version, and the one this copy of GP-AI needs."""
+    with engine.connect() as conn:
+        now = MigrationContext.configure(conn).get_current_revision()
+    return now, ScriptDirectory.from_config(_config()).get_current_head()
+
+
 def migrate() -> None:
-    command.upgrade(Config(str(BACKEND_DIR / "alembic.ini")), "head")
+    command.upgrade(_config(), "head")
+
+
+def update(args=None) -> None:
+    """Brings the database up to date. An existing one is copied first and put back if anything goes wrong."""
+    now, wanted = schema()
+    known = {r.revision for r in ScriptDirectory.from_config(_config()).walk_revisions()}
+    if now and now not in known:
+        sys.exit("This database was last used by a newer version of GP-AI, so nothing was changed. Get the latest version with: git pull")
+    if now != wanted:
+        copy = None
+        if now and get_settings().database_url.startswith("sqlite:///"):
+            print("Updating the database. Your records are copied first.")
+            copy = backup(tag="before-update")
+        try:
+            migrate()
+            _check()
+        except Exception as e:  # whatever went wrong, the doctor's records come first
+            if copy:
+                engine.dispose()
+                _put_back(copy, files=False)
+                sys.exit(f"The database could not be updated ({type(e).__name__}), so it was put back exactly as it was. "
+                         "Go back to the version before with: python start.py --undo-update")
+            raise
+    with SessionLocal() as db:
+        if added := areas.fill_in(db):
+            print(f"Added {added} earlier consultations to the area monitor, without names.")
+
+
+def _check() -> None:
+    """A quick test that the updated database is whole and that every table can be read."""
+    with engine.connect() as conn:
+        if conn.dialect.name == "sqlite":
+            if conn.execute(text("PRAGMA quick_check")).scalar() != "ok" or conn.execute(text("PRAGMA foreign_key_check")).first():
+                raise RuntimeError("damaged")
+        for table in Base.metadata.sorted_tables:
+            conn.execute(select(*table.c).limit(1)).all()
+
+
+def downgrade(args) -> None:
+    """Used by start.py --undo-update. Everything the older version knows about is kept; what only the newer one stored is removed."""
+    now, _ = schema()
+    if now == args.revision:
+        return
+    if get_settings().database_url.startswith("sqlite:///"):
+        backup(tag="before-undo")
+    command.downgrade(_config(), args.revision)
+
+
+def notice(args) -> None:
+    write_notice(args.text or "")
+    print("Every open screen shows this within a minute." if args.text else "The notice was removed.")
 
 
 def create_clinic(args) -> None:
@@ -62,11 +131,11 @@ def _paths():
     return Path(cfg.database_url.removeprefix("sqlite:///")), cfg.storage_dir
 
 
-def backup(args=None) -> Path:
+def backup(args=None, tag: str = "") -> Path:
     db_path, storage = _paths()
     folder = storage.parent / "backups"
     folder.mkdir(exist_ok=True)
-    target = folder / f"gpai-{datetime.now():%Y%m%d-%H%M%S}.zip"
+    target = folder / f"gpai-{datetime.now():%Y%m%d-%H%M%S}{'-' + tag if tag else ''}.zip"
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "gpai.db"
         src, dst = sqlite3.connect(db_path), sqlite3.connect(copy)
@@ -78,13 +147,22 @@ def backup(args=None) -> Path:
             for f in storage.rglob("*") if storage.exists() else []:
                 if f.is_file():
                     z.write(f, "storage/" + f.relative_to(storage).as_posix())
+    if tag:
+        for old in sorted(folder.glob(f"gpai-*-{tag}.zip"))[:-KEEP_BEFORE_UPDATE]:
+            old.unlink()
     print(f"Backup saved to {target}\nKeep ENCRYPTION_KEYS somewhere safe as well. Without it, a backup cannot be read.")
     return target
 
 
 def restore(args) -> None:
+    _put_back(Path(args.file).resolve())
+    update()
+    print("Restore complete. Start the application again.")
+
+
+def _put_back(source: Path, files: bool = True) -> None:
+    """Replaces the database, and with `files` the stored reports and recordings, by those in a backup."""
     db_path, storage = _paths()
-    source = Path(args.file).resolve()
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(source) as z:
             if z.testzip() or "gpai.db" not in z.namelist():
@@ -95,17 +173,17 @@ def restore(args) -> None:
         check.close()
         if not ok:
             sys.exit("The database in this backup is damaged. Nothing was changed.")
-        if db_path.exists():
+        if files and db_path.exists():
             backup()  # keep the current data before replacing it
         for suffix in ("-wal", "-shm"):
             Path(str(db_path) + suffix).unlink(missing_ok=True)
         shutil.copy(Path(tmp) / "gpai.db", db_path)
+        if not files:
+            return
         if storage.exists():
             shutil.rmtree(storage)
         if (Path(tmp) / "storage").exists():
             shutil.copytree(Path(tmp) / "storage", storage)
-    migrate()
-    print("Restore complete. Start the application again.")
 
 
 def seed_demo(args=None) -> None:
@@ -122,7 +200,14 @@ def seed_demo(args=None) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(prog="python -m app.manage", description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("migrate", help="create or update the database").set_defaults(run=lambda a: migrate())
+    sub.add_parser("migrate", help="create the database, or copy it and then update it").set_defaults(run=update)
+    sub.add_parser("schema", help="show the version of the database").set_defaults(run=lambda a: print(schema()[0] or ""))
+    d = sub.add_parser("downgrade", help="take the database back to an earlier version (used by start.py --undo-update)")
+    d.add_argument("revision")
+    d.set_defaults(run=downgrade)
+    n = sub.add_parser("notice", help='show a line to every doctor, such as "GP-AI restarts at 9 pm". Without text: remove it')
+    n.add_argument("text", nargs="?")
+    n.set_defaults(run=notice)
     sub.add_parser("seed-demo", help="add fictional clinics and patients to an empty database").set_defaults(run=seed_demo)
     c = sub.add_parser("create-clinic", help="add a clinic and its first administrator")
     c.add_argument("--name", required=True)

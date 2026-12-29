@@ -1,7 +1,7 @@
 """Versioned prompts. Raise PROMPT_VERSION whenever the wording changes, then rerun the clinical scenario tests."""
 import json
 
-PROMPT_VERSION = "1.1"
+PROMPT_VERSION = "1.2"
 
 SYSTEM = """You support a qualified doctor in an outpatient clinic in India. The doctor reviews everything you write \
 and makes every decision. Your output is a draft, not a diagnosis or an order.
@@ -40,6 +40,9 @@ LISTEN = f"""You are listening to a consultation that is still going on. Help th
 aloud to the patient, ask one thing, and not reveal a suspected diagnosis.
 - considerations: up to 4 short points.
 - warning_signs: only what was said by the patient or recorded. Use an empty list when there are none.
+- measurements: readings of this patient taken now and said aloud, such as oxygen, temperature, blood pressure, pulse, breathing \
+rate, weight or blood sugar. Copy the exact words that contain the number. Leave out questions, targets, home or earlier readings, \
+other people's readings, and any number you are not sure about.
 Leave a list empty rather than filling it with weak points."""
 
 CONVERSATION = f"""Summarise this finished consultation for the medical record.
@@ -58,7 +61,36 @@ PATIENT = """Summarise this patient's whole record for a doctor who is about to 
 - to_check: contradictions, gaps, unverified or unfinished entries, and follow-up that does not seem to have happened.
 Use only what is recorded. Visits marked unfinished are not confirmed, so say so."""
 
-TASKS = {"history": HISTORY, "reasoning": REASONING, "listen": LISTEN, "conversation": CONVERSATION, "patient": PATIENT}
+REPORT = """Read this medical document for the doctor. It may be a laboratory report, an imaging report, a prescription, or a picture \
+of a scan or ECG. It is given as text, as pictures of its pages, or both.
+
+- Report only what is on the document. Copy every number, unit and printed reference range exactly. If a digit is unclear, leave that \
+value out and name it under to_check. Never fill in a usual range that is not printed.
+- values: laboratory and measured results. Leave the list empty for a picture of a scan.
+- findings: abnormal results and the report's own conclusions, most important first. Use "urgent" only for something that may need \
+action today.
+- For a picture of an X-ray, scan or ECG without a written report: describe only what is clearly visible, as possible findings. Always \
+add to to_check that a radiologist or a qualified reader must read the original.
+- fits_case: compare with the case below. Say so when it points away from the doctor's working diagnosis.
+- Set readable to false when the document cannot be read or is not medical, and leave the lists empty."""
+
+CHECK = """Check whether the parts of this consultation fit together: the doctor's working diagnosis, the medicines, the history, the \
+examination, the vital signs, long-term conditions, allergies, current medicines and reports.
+
+Report only real mismatches that a careful colleague would raise, for example:
+- a medicine that does not suit the diagnosis, a long-term condition, an allergy, the age, pregnancy, a vital sign or a report value;
+- a diagnosis that the recorded findings or a report speak against, or an important recorded finding that the diagnosis does not explain;
+- a condition that clearly needs treatment or a test and has none in the plan.
+
+Rules:
+- Quote the recorded facts that conflict under based_on. If nothing recorded conflicts, return an empty list. An empty list is a good answer.
+- Something that is not recorded is not a conflict. Do not list missing information, style, spelling or general advice.
+- Do not repeat anything in already_shown.
+- Give no doses. Do not name one right diagnosis. "consider" is a suggestion for the doctor, who decides.
+- Reports marked as not checked may contain reading errors. Say so when you rely on one.
+- At most 5, most important first."""
+
+TASKS = {"report": REPORT, "check": CHECK, "history": HISTORY, "reasoning": REASONING, "listen": LISTEN, "conversation": CONVERSATION, "patient": PATIENT}
 
 
 def user_prompt(task: str, context: dict, passages: list[dict]) -> str:
