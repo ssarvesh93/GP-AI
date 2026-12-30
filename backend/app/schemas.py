@@ -202,6 +202,9 @@ class QuestionIn(Body):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
 
 
+LanguageCode = Annotated[str, StringConstraints(pattern=r"^(unknown|[a-z]{2,3}-IN)$")]
+
+
 class QuestionPatch(Body):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)] | None = None
     status: Literal["proposed", "authorized", "rejected"] | None = None
@@ -209,6 +212,8 @@ class QuestionPatch(Body):
     answer: Annotated[str, StringConstraints(max_length=2000)] | None = None
     answered_by: Literal["doctor", "patient"] | None = None
     verified: bool | None = None
+    # Set when the answer was typed on a screen in this language, so it may be in that language, also in English letters.
+    typed_in: LanguageCode | None = None
 
 
 class QuestionMode(Body):
@@ -248,6 +253,20 @@ class OrderIn(Body):
     frequency: Brief = ""
     duration: Brief = ""
     instructions: Annotated[str, StringConstraints(max_length=300)] = ""
+
+
+class HeardMedicine(Body):
+    id: Annotated[str, StringConstraints(max_length=36)]
+    rev: int
+    order: OrderIn
+
+
+class HeardMedicinesSave(Body):
+    items: Annotated[list[HeardMedicine], Field(min_length=1, max_length=30)]
+
+
+class HeardMedicinesDismiss(Body):
+    ids: Annotated[list[Annotated[str, StringConstraints(max_length=36)]], Field(min_length=1, max_length=30)]
 
 
 class CheckReview(Body):
@@ -332,9 +351,6 @@ class IncidentClose(Body):
 
 # --- Recorded conversations and summaries ------------------------------------------------
 
-LanguageCode = Annotated[str, StringConstraints(pattern=r"^(unknown|[a-z]{2,3}-IN)$")]
-
-
 class RecordingStart(Body):
     consent: Literal[True]  # the doctor confirms that the patient agreed
     language: LanguageCode = "unknown"
@@ -356,12 +372,6 @@ class InterviewIn(Body):
 
 class SpeechIn(Body):
     language: LanguageCode = "en-IN"
-
-
-class VoiceChoice(Body):
-    language: LanguageCode
-    voice: str = Field(max_length=60)
-    pace: Annotated[float, Field(ge=0.7, le=1.2)] = 0.9
 
 
 class SummaryEdit(Body):

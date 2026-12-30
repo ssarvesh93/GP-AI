@@ -10,6 +10,7 @@ from ..audit import record
 from ..clinical import areas, drugs, notes
 from ..clinical.conversation import current_summary
 from ..config import feature_on
+from .. import speech
 from ..db import utcnow
 from ..messaging import TEMPLATE, TEMPLATE_VERSION, clinic_today, deliver, reminder_text
 from ..models import (AIInteraction, ClinicalNote, Condition, Document, Encounter, EncounterVersion, HistoryQuestion, LabResult,
@@ -188,6 +189,17 @@ def add_question(encounter_id: str, body: QuestionIn, cur: Current = Depends(doc
     return _done(db, enc)
 
 
+def _in_english(said: str, typed_in: str) -> tuple[str, str | None]:
+    """The record is kept in English. What was typed is kept beside it. If the translation fails, the answer is saved as it was typed."""
+    if not speech.not_english(said) and typed_in == "en-IN":
+        return said, None
+    try:
+        english = speech.to_english(said)[:4000]
+    except speech.SpeechError:
+        return said, None
+    return (english, said) if english.lower() != said.lower() else (said, None)
+
+
 @router.patch("/encounters/{encounter_id}/questions/{question_id}")
 def update_question(encounter_id: str, question_id: str, body: QuestionPatch, cur: Current = Depends(doctor), db: Session = Depends(get_db)):
     enc = open_encounter(db, encounter_id)
@@ -195,6 +207,7 @@ def update_question(encounter_id: str, question_id: str, body: QuestionPatch, cu
     if q.encounter_id != enc.id:
         raise HTTPException(404, "Question not found.")
     new = body.model_dump(exclude_unset=True, exclude_none=True)
+    typed_in = new.pop("typed_in", "en-IN")
     answering = "answer_status" in new or "answer" in new
     if answering:
         if new.get("status", q.status) != "authorized":
@@ -206,6 +219,9 @@ def update_question(encounter_id: str, question_id: str, body: QuestionPatch, cu
             raise HTTPException(422, "Enter the answer.")
         # A patient's own answer always waits for the doctor. The doctor's entry is their confirmation.
         q.answered_by, q.verified = by, by == "doctor"
+        q.answer_original = None
+        if said := new.get("answer", "").strip():
+            new["answer"], q.answer_original = _in_english(said, typed_in)
     elif new.get("verified") and q.answer_status == "unanswered":
         raise HTTPException(409, "There is no answer to review yet.")
     for k, v in new.items():

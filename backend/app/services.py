@@ -7,7 +7,7 @@ from sqlalchemy import inspect, select, update
 from sqlalchemy.orm import Session
 
 from .audit import record
-from .clinical import consistency, interview, safety
+from .clinical import consistency, dictation, interview, safety
 from .crypto import sha256
 from .db import utcnow
 from .models import (HEARD, AIInteraction, Allergy, ClinicalNote, Condition, Document, Encounter, HistoryQuestion, LabResult,
@@ -121,6 +121,11 @@ def heard_waiting(db: Session, enc: Encounter) -> dict[str, Observation]:
     # "heard" was used by version 1.2.0, which saved such values without asking. In an open consultation they wait like the rest.
     return {o.type: o for o in rows(db, Observation, Observation.encounter_id == enc.id,
                                     (Observation.verification == "waiting") | ((Observation.verification == "heard") & Observation.replaced_at.is_(None)))}
+
+
+def heard_medicines_waiting(enc: Encounter) -> list[dict]:
+    """Medicines the doctor said and has not saved or dismissed. They are not part of the prescription."""
+    return [] if enc.finalized_at else [i for i in (enc.heard_medicines or {}).get("items", []) if i["state"] == "waiting"]
 
 
 def offer_heard(db: Session, enc: Encounter, cur: Current, readings: dict) -> None:
@@ -255,6 +260,8 @@ def blockers(db: Session, enc: Encounter) -> list[str]:
         todo.append("Stop the recording.")
     if n := len(heard_waiting(db, enc)):
         todo.append(f"Save or dismiss the {f'{n} values' if n > 1 else 'value'} heard in the conversation.")
+    if n := len(heard_medicines_waiting(enc)):
+        todo.append(f"Add or dismiss the {f'{n} medicines' if n > 1 else 'medicine'} heard in the conversation.")
     if not enc.complaint.strip():
         todo.append("Enter the chief complaint.")
     if not enc.assessment.strip():
@@ -314,7 +321,7 @@ def workspace(db: Session, enc: Encounter) -> dict:
     who = names(db, [enc.doctor_id, enc.updated_by, enc.finalized_by, *(a.acknowledged_by for a in alerts),
                      *(n.approved_by for n in notes.values())])
     return {
-        "encounter": dump(enc, "interview") | {"doctor_name": who.get(enc.doctor_id, ""), "finalized_by_name": who.get(enc.finalized_by, "")},
+        "encounter": dump(enc, "interview", "heard_medicines") | {"doctor_name": who.get(enc.doctor_id, ""), "finalized_by_name": who.get(enc.finalized_by, "")},
         "patient": patient_out(patient),
         "allergies": [dump(a) for a in allergies], "medications": [dump(m) for m in meds],
         "conditions": [dump(c) for c in rows(db, Condition, Condition.patient_id == enc.patient_id, Condition.status == "active")],
@@ -335,7 +342,8 @@ def workspace(db: Session, enc: Encounter) -> dict:
             "last_attempt_failed": reasoning.status == "failed",
             "output": good.output, "suggestions": [dump(s) for s in suggestions]},
         "documents": [dump(d, "storage_key", "checksum") for d in documents], "labs": [lab_out(r) for r in labs],
-        "orders": [dump(o) for o in orders],
+        "orders": [dump(o) for o in orders], 
+        "heard_medicines": [i | {"changes": any(dictation.same_drug(o.drug, i["drug"]) for o in orders)} for i in heard_medicines_waiting(enc)],
         "mismatches": mismatches(db, enc, vitals),
         "medication_check": dump(check, "plan_hash") | {"outdated": check.plan_hash != plan_hash} if check and orders else None,
         "notes": {k: dump(n) | {"outdated": n.source_revision != enc.revision,

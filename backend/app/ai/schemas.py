@@ -107,6 +107,30 @@ class ListenOutput(Strict):
         return self
 
 
+class SpokenMedicine(Strict):
+    drug: str = Field(description="Name of the medicine only. Correct the spelling when the medicine is certain. Keep a brand name as said.")
+    strength: str = Field(description="Such as 500 mg. Empty when not said.")
+    dose: str = Field(description="Amount each time, such as 1 tablet. Empty when not said.")
+    route: str = Field(description="Such as Oral, Inhaled, Topical, Eye drops. Empty when neither said nor clear from the form, such as tablet or syrup.")
+    frequency: str = Field(description="Such as Twice daily. Empty when not said.")
+    duration: str = Field(description="Such as 5 days or 1 week, with the number that was said. Empty when not said.")
+    instructions: str = Field(description="Such as After food. Empty when not said.")
+    quotes: list[str] = Field(description="Every sentence that names this medicine or gives one of the details above, copied exactly.")
+    name_is_clear: bool = Field(description="False when the name may be misheard.")
+    withdrawn: bool = Field(description="True when the doctor later took this medicine back.")
+
+
+class MedicinesOutput(Strict):
+    """Medicines the doctor prescribes in this conversation."""
+    medicines: list[SpokenMedicine]
+
+    @model_validator(mode="after")
+    def _check(self):
+        if len(self.medicines) > 30:
+            raise ValueError("Output is longer than a doctor can usefully review")
+        return self
+
+
 class ConversationOutput(Strict):
     summary: str = Field(description="Three to six sentences a doctor can read in seconds.")
     symptoms: list[str] = Field(description="Symptoms the patient reported, with timing when it was said.")

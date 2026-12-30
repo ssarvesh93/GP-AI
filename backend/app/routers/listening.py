@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
-from .. import speech, voices
+from .. import speech
 from ..ai.builtin import statements
 from ..ai.deidentify import scrub
 from ..ai.gateway import run_task
@@ -127,10 +127,16 @@ def add_line(recording_id: str, body: LineIn, cur: Current = Depends(doctor), db
     open_encounter(db, enc.id)
     if rec.status == "deleted":
         raise HTTPException(409, "This recording was deleted.")
+    text = body.text
+    if speech.not_english(text) and not speech.unavailable():
+        try:
+            text = speech.to_english(text)
+        except speech.SpeechError as e:
+            raise HTTPException(502, f"The line could not be translated into English. {e}") from None
     # Typed lines count down from the top, so they never take the number of a piece of audio on its way.
     used = [p.seq for p in rows(db, RecordingPart, RecordingPart.recording_id == rec.id, RecordingPart.seq > MAX_PARTS)]
     seq = max(used, default=MAX_PARTS) + 1
-    db.add(RecordingPart(recording_id=rec.id, seq=seq, text=body.text, status="done", language="en-IN"))
+    db.add(RecordingPart(recording_id=rec.id, seq=seq, text=text, status="done", language="en-IN"))
     record(db, "recording.line", user=cur.user, entity="recording", entity_id=rec.id)
     db.commit()
     _listen_for_values(db, enc, cur, _new_values(db, rec, seq))
@@ -190,10 +196,11 @@ def remove(recording_id: str, body: Reason, cur: Current = Depends(doctor), db: 
     db.execute(delete(RecordingPart).where(RecordingPart.recording_id == rec.id).execution_options(synchronize_session=False))
     rec.status, rec.stopped_at, rec.deleted_reason = "deleted", rec.stopped_at or utcnow(), body.reason
     db.execute(delete(ConversationSummary).where(ConversationSummary.encounter_id == enc.id).execution_options(synchronize_session=False))
-    db.execute(update(AIInteraction).where(AIInteraction.encounter_id == enc.id, AIInteraction.task.in_(["listen", "conversation"]))
+    db.execute(update(AIInteraction).where(AIInteraction.encounter_id == enc.id, AIInteraction.task.in_(["listen", "conversation", "medicines"]))
                .values(output=None, status="deleted").execution_options(synchronize_session=False))
     for o in heard_waiting(db, enc).values():  # nobody saved these
         o.verification, o.replaced_at = "not_used", utcnow()
+    enc.heard_medicines = None  # saved medicines stay in the prescription
     db.flush()
     db.execute(update(Observation).where(Observation.encounter_id == enc.id, Observation.source == HEARD).values(heard=None)
                .execution_options(synchronize_session=False))  # values the doctor saved stay, the patient's words do not
@@ -292,7 +299,7 @@ def say(encounter_id: str, question_id: str, body: SpeechIn, cur: Current = Depe
     db.commit()
     try:
         text = speech.translate(text, body.language)
-        sound = base64.b64encode(speech.speak(text, body.language, *voices.chosen(cur.membership.voice, body.language))).decode()
+        sound = base64.b64encode(speech.speak(text, body.language)).decode()
     except speech.SpeechError as e:
         raise HTTPException(502, str(e)) from None
     return {"text": text, "audio": sound}

@@ -193,7 +193,7 @@ th, td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--rule); vertical
 .vital.unsaved .input { border-style: dashed; color: var(--pencil); background: var(--pencil-tint); }
 .vital .input { font-size: 1.35rem; font-weight: 650; min-height: 52px; font-variant-numeric: tabular-nums; }
 .note-text { white-space: pre-wrap; color: var(--pen-dark); }
-.ask { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: var(--text); z-index: 80; background: var(--paper); display: grid; grid-template-rows: auto 1fr auto; padding: max(16px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); overflow-y: auto; }
+.ask { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: var(--text); z-index: 80; background: var(--paper); display: grid; grid-template-rows: auto 1fr; padding: max(16px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); overflow-y: auto; }
 dialog.ask { border-radius: 0; }
 .ask { gap: 18px; }
 .ask > div { padding: 0; }
@@ -201,6 +201,17 @@ dialog.ask { border-radius: 0; }
 .ask .body { display: grid; align-content: center; gap: 24px; width: min(100%, 640px); margin: 0 auto; }
 .ask .question { font-size: clamp(1.5rem, 5vw, 2.2rem); line-height: 1.25; font-weight: 700; text-wrap: balance; }
 .ask .btn { min-height: 54px; font-size: 1.05rem; }
+.ask .log { width: min(100%, 640px); margin: 0 auto; border-top: 1px solid var(--rule); padding-top: 12px; }
+.ask .log h2 { font-size: 1rem; }
+.ask .log ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; max-height: 32vh; overflow-y: auto; }
+.ask .log .small { display: inline-block; min-width: 56px; }
+@media (min-width: 1000px) {
+  .ask:has(.log) { grid-template-columns: 1fr minmax(320px, 400px); grid-template-rows: auto 1fr auto auto; column-gap: 40px; }
+  .ask:has(.log) > * { grid-column: 1; }
+  .ask:has(.log) > .row:first-child { grid-column: 1 / -1; }
+  .ask .log { grid-column: 2; grid-row: 2 / -1; margin: 0; width: 100%; border-top: 0; border-left: 1px solid var(--rule); padding: 0 0 0 24px; display: flex; flex-direction: column; min-height: 0; }
+  .ask .log ol { max-height: 72vh; }
+}
 
 /* area monitor and alert limits */
 .status-bar { padding: 8px clamp(14px, 3vw, 36px); display: grid; gap: 8px; }

@@ -8,7 +8,7 @@ import { micProblem } from "@/lib/recorder";
 import type { ConversationSummary, Recording, Workspace } from "@/lib/types";
 import type { ListeningApi } from "@/lib/use-listening";
 import { useMe } from "../session";
-import { Button, Checkbox, Confirmed, Dialog, Notice, SelectField, Spinner, Suggested, TextArea, TextField, Unverified, useToast } from "../ui";
+import { Button, Checkbox, Confirmed, Dialog, Notice, Spinner, Suggested, TextArea, TextField, Unverified, useToast } from "../ui";
 import { AskUntilComplete } from "./interview";
 import { type StepProps, useAction } from "./shared";
 
@@ -29,14 +29,13 @@ function Meter({ level }: { level: number }) {
 function StartDialog({ listen, onClose }: { listen: ListeningApi; onClose: () => void }) {
   const { creditOut } = useMe();
   const [agreed, setAgreed] = useState(false);
-  const [language, setLanguage] = useState("unknown");
   const d = listen.data!;
   const problem = micProblem();
   return <Dialog title="Turn on the microphone" onClose={onClose}>
     <p>GP-AI will record this consultation, save the recording in the patient’s record, and suggest things to ask while you talk.</p>
     {d.speech_off || creditOut === "all" || creditOut === "speech" ? <Notice tone="amber">The recording will be saved, but not turned into text yet. {d.speech_off || "The AI credit is used up. The recording can be turned into text after credit is added."}</Notice> : <p className="small">The sound is sent to Sarvam AI, which turns it into English text. It can include names that are spoken aloud.</p>}
-    {problem ? <Notice tone="amber" role="alert">{problem}</Notice> : <form className="stack" onSubmit={(e) => { e.preventDefault(); listen.start(language); onClose(); }}>
-      <SelectField label="Language spoken" hint="Choose the language if you know it. It is more accurate and costs a little less." value={language} onValue={setLanguage} options={[["unknown", "Find out by listening"], ...Object.entries({ ...d.languages, ...d.listen_only_languages })]} />
+    {problem ? <Notice tone="amber" role="alert">{problem}</Notice> : <form className="stack" onSubmit={(e) => { e.preventDefault(); listen.start("unknown"); onClose(); }}>
+      <p className="small">GP-AI finds out by itself which language is spoken, and speaks to the patient in that language.</p>
       <Checkbox checked={agreed} onChange={setAgreed}>I told the patient that this will be recorded and used by software, and the patient agreed.</Checkbox>
       <div className="row"><Button type="submit" kind="primary" icon={<Mic size={17} aria-hidden />} disabled={!agreed}>Start listening</Button><Button kind="quiet" onClick={onClose}>Cancel</Button></div>
     </form>}

@@ -7,7 +7,7 @@ import type { WorkspaceApi } from "./use-workspace";
 
 /** Sent while someone is speaking, so that the screen does not lock in the middle of a consultation. */
 export const STILL_HERE = "gpai:still-here";
-const SUGGEST_EVERY = 20_000, AFTER_FAILURE = 60_000;
+const MEDICINES_EVERY = 12_000, SUGGEST_EVERY = 20_000, AFTER_FAILURE = 60_000;
 type Piece = { rid: string; seq: number; file: File };
 type Mic = "off" | "starting" | "on" | "saving";
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -28,6 +28,9 @@ export function useListening(id: string, w: WorkspaceApi) {
   const [thinking, setThinking] = useState(false);
   const [suggestError, setSuggestError] = useState("");
   const [summarising, setSummarising] = useState(false);
+  const [looking, setLooking] = useState(false);
+  const [medicineError, setMedicineError] = useState("");
+  const medicines = useRef({ at: 0, heard: -1, busy: false });
   const latest = useRef<Listening | null>(null);
   const recorder = useRef<Recorder | null>(null);
   const session = useRef<{ rid: string; seq: number }>({ rid: "", seq: 0 });
@@ -130,6 +133,24 @@ export function useListening(id: string, w: WorkspaceApi) {
     s.busy = false; setThinking(false);
   }, [call, id]);
 
+  /** Fills in medicines the doctor said. The server uses the AI only when medicines were mentioned. */
+  const findMedicines = useCallback(async (again = false) => {
+    const m = medicines.current;
+    if (m.busy) return;
+    m.busy = true; m.at = Date.now(); m.heard = heardCount(latest.current);
+    setLooking(true);
+    try { await call(`/encounters/${id}/listening/medicines${again ? "?again=true" : ""}`, { method: "POST" }); setMedicineError(""); } catch (e) { setMedicineError(errorText(e)); }
+    m.busy = false; setLooking(false);
+  }, [call, id]);
+  useEffect(() => {
+    const m = medicines.current;
+    if (!data || looking) return;
+    const n = heardCount(data);
+    if (m.heard < 0 || n <= m.heard) { m.heard = n; return; } // what was there when the page opened has been looked at before
+    const t = setTimeout(() => findMedicines(), Math.max(0, m.at + MEDICINES_EVERY - Date.now()));
+    return () => clearTimeout(t);
+  }, [data, findMedicines, looking]);
+
   useEffect(() => {
     if (mic !== "on") return;
     const timer = setInterval(() => {
@@ -171,9 +192,11 @@ export function useListening(id: string, w: WorkspaceApi) {
     const parts = latest.current?.recordings.find((r) => r.id === rid)?.parts.filter((p) => !p.typed && p.seq >= from && p.seq <= to) ?? [];
     const failed = parts.find((p) => p.status === "failed");
     if (failed) throw new Error(failed.error);
-    return parts.map((p) => p.text).filter(Boolean).join(" ");
+    // A word or two is too little to tell a language by.
+    const language = parts.findLast((p) => p.text && p.text.split(/\s+/).length > 2)?.language ?? "";
+    return { text: parts.map((p) => p.text).filter(Boolean).join(" "), language };
   }, []);
 
-  return { data, mic, level, seconds, unsent, error, thinking, suggestError, summarising, start, stop, suggest, summarise, transcribe, call, beginAnswer, endAnswer };
+  return { data, mic, level, seconds, unsent, error, thinking, suggestError, summarising, start, stop, suggest, summarise, transcribe, call, beginAnswer, endAnswer, findMedicines, looking, medicineError };
 }
 export type ListeningApi = ReturnType<typeof useListening>;

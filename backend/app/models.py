@@ -63,7 +63,7 @@ class Membership(IdMixin, Base):
     registration_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     council: Mapped[str] = mapped_column(String(120), default="", server_default="")
     qualification: Mapped[str] = mapped_column(String(120), default="", server_default="")
-    voice: Mapped[dict[str, Any] | None] = mapped_column(JSONText)  # {"voices": {language: voice}, "pace": 0.9}
+    voice: Mapped[dict[str, Any] | None] = mapped_column(JSONText)  # version 1.4.0 only, no longer used
     specialty: Mapped[str] = mapped_column(String(120), default="", server_default="")
 
 
@@ -194,6 +194,8 @@ class Encounter(IdMixin, ClinicOwned, Base):
     question_mode: Mapped[bool] = mapped_column(Boolean, default=False)
     # What the doctor let GP-AI ask about in one go, and how far that is. See routers/interview.py.
     interview: Mapped[dict[str, Any] | None] = mapped_column(JSONText)
+    # Medicines the doctor said, waiting to be saved. See clinical/dictation.py.
+    heard_medicines: Mapped[dict[str, Any] | None] = mapped_column(JSONText)
     amendment_reason: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
@@ -242,6 +244,7 @@ class HistoryQuestion(IdMixin, ClinicOwned, Base):
     # unanswered | answered | negative | unknown | declined. Unanswered is never read as negative.
     answer_status: Mapped[str] = mapped_column(String(12), default="unanswered")
     answer: Mapped[str] = mapped_column(Text, default="")
+    answer_original: Mapped[str | None] = mapped_column(EncryptedText)  # what was typed, when the answer was translated into English
     answered_by: Mapped[str] = mapped_column(String(10), default="")  # doctor | patient
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
     position: Mapped[int] = mapped_column(Integer, default=0)

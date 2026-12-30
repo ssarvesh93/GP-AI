@@ -3,7 +3,7 @@ import { Check, HelpCircle, MonitorSmartphone, Pencil, Plus, Sparkles, X } from 
 import { useState } from "react";
 import type { AnswerStatus, Question } from "@/lib/types";
 import { Button, Confirmed, Field, Notice, SelectField, Suggested, TextArea, TextField, Unverified } from "../ui";
-import { DeviceVoiceNotice } from "../voice-picker";
+import { DeviceVoiceNotice } from "../voice-samples";
 import { AskUntilComplete, InterviewResult } from "./interview";
 import { type StepProps, useAction } from "./shared";
 
@@ -37,6 +37,7 @@ function Authorized({ q, w, locked }: { q: Question; w: StepProps["w"]; locked: 
       <p><strong>{q.text}</strong></p>
       {answered && !open && <div className="row between">
         <p className="note-text">{q.answer_status === "answered" ? q.answer : ANSWER[q.answer_status]}</p>
+        {q.answer_original && <p className="muted small">Translated into English. Typed as: {q.answer_original}</p>}
         <div className="row">{q.verified ? <Confirmed>Reviewed</Confirmed> : <Unverified>Patient’s answer, not reviewed</Unverified>}
           {!locked && !q.verified && <Button small busy={!!busy} icon={<Check size={16} aria-hidden />} onClick={() => patch({ verified: true })}>Confirm</Button>}
           {!locked && <Button small kind="quiet" onClick={() => { setAnswer(q.answer); setOpen(true); }}>Change</Button>}</div>

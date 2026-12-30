@@ -11,7 +11,7 @@ from .config import get_settings
 from .db import engine
 from .messaging import Scheduler
 from .notice import read_notice
-from .routers import admin, auth, encounters, interview, labs, limits, listening, patients, voices
+from .routers import admin, auth, encounters, heard_medicines, interview, labs, limits, listening, patients, voices
 from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -63,7 +63,7 @@ async def unexpected(request: Request, exc: Exception):
     return JSONResponse({"detail": "Something went wrong and your change was not saved. Please try again."}, 500)
 
 
-for r in (auth, patients, encounters, listening, interview, labs, limits, voices, admin):
+for r in (auth, patients, encounters, listening, interview, labs, limits, voices, heard_medicines, admin):
     app.include_router(r.router, prefix="/api")
 
 

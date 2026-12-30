@@ -84,7 +84,7 @@ class Settings(BaseSettings):
         return self
 
 
-FEATURES = ("listening", "spoken_values", "report_reading", "mismatch_check", "area_monitor", "continuous_questions")
+FEATURES = ("listening", "spoken_values", "report_reading", "mismatch_check", "area_monitor", "continuous_questions", "spoken_medicines")
 
 
 def feature_on(name: str) -> bool:

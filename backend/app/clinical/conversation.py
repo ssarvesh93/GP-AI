@@ -12,7 +12,7 @@ from ..crypto import decrypt_bytes, encrypt_bytes, sha256
 from ..db import new_id
 from ..models import (AIInteraction, Allergy, Condition, ConversationSummary, Encounter, LabResult, Medication, MedicationOrder,
                       Patient, PatientSummary, Recording, RecordingPart)
-from ..services import current_vitals, dump, heard_waiting, names, patient_age, rows
+from ..services import current_vitals, dump, heard_medicines_waiting, heard_waiting, names, patient_age, rows
 
 RATE, MAX_SECONDS, QUIET = 16000, 30, 250  # QUIET: peak level below which there is nothing to transcribe
 MAX_VISITS = 40
@@ -88,9 +88,16 @@ def current_summary(db: Session, encounter_id: str) -> ConversationSummary | Non
     return found[-1] if found else None
 
 
+def _language_before(db: Session, enc: Encounter) -> str:
+    """The language of this patient's latest visit that has a recording."""
+    from .. import speech, voices
+    earlier = rows(db, Recording, Recording.patient_id == enc.patient_id, Recording.encounter_id != enc.id, Recording.status != "deleted")[-3:]
+    return voices.patient_language([(p.language, p.text or "") for p in parts_of(db, earlier) if p.storage_key], speech.LANGUAGES)
+
+
 def listening(db: Session, enc: Encounter) -> dict:
     """Everything the listening panel shows."""
-    from .. import speech
+    from .. import speech, voices
     db.flush()
     recordings = rows(db, Recording, Recording.encounter_id == enc.id)
     parts = parts_of(db, recordings)
@@ -102,6 +109,9 @@ def listening(db: Session, enc: Encounter) -> dict:
     return {
         "revision": enc.revision,
         "heard_waiting": sorted(o.id for o in heard_waiting(db, enc).values()),  # tells the screen that a value was heard
+        "heard_medicines": sorted(f"{i['id']} {i['rev']}" for i in heard_medicines_waiting(enc)),
+        "patient_language": voices.patient_language([(p.language, p.text or "") for p in parts if p.storage_key], speech.LANGUAGES)
+        or _language_before(db, enc) or "en-IN",
         "speech_off": speech.unavailable(),
         "languages": speech.LANGUAGES, "listen_only_languages": speech.LISTEN_ONLY,
         "recordings": [dump(r) | {

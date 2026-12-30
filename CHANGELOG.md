@@ -1,5 +1,12 @@
 # What changed
 
+## 1.5.0
+
+- The voice for patients is chosen by the app. It finds the patient's language from the conversation, uses a calm female voice made for that language, and changes when the patient changes language. Choosing a voice by hand (1.4.0) is gone.
+- Medicines the doctor says in the conversation fill in the prescription. Each one shows the words it came from and waits until the doctor adds, corrects or dismisses it. Amounts that were not said stay empty. A consultation cannot be signed off while one is waiting. To switch it off, set `FEATURES_OFF=spoken_medicines`.
+- While GP-AI asks the patient, the screen shows the whole conversation in English: every question and every reply.
+- Answers and lines typed in an Indian language are translated into English, and the words as typed are kept beside the answer. Summaries and suggestions are always in English.
+
 ## 1.4.0
 
 - Doctors can listen to the voices that ask patients questions, and choose one for each language and a speed. Open Account, then Voice for patient questions.

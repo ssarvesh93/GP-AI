@@ -99,9 +99,9 @@ export function useWorkspace(id: string) {
 
   const values = ws ? ({ ...ws.encounter, ...draft } as Encounter) : null;
   /** True if the server has a newer record, or other heard values, than this screen. */
-  const outdated = useCallback((l: { revision: number; heard_waiting: string[] }) => {
+  const outdated = useCallback((l: { revision: number; heard_waiting: string[]; heard_medicines: string[] }) => {
     const now = wsRef.current;
-    return !!now && (l.revision > now.encounter.revision || l.heard_waiting.join() !== Object.values(now.heard_waiting).map((v) => v.id).sort().join());
+    return !!now && (l.revision > now.encounter.revision || l.heard_medicines.join() !== now.heard_medicines.map((m) => `${m.id} ${m.rev}`).sort().join() || l.heard_waiting.join() !== Object.values(now.heard_waiting).map((v) => v.id).sort().join());
   }, []);
   return { ws, values, outdated, setField, act, refresh, state, error, retry: () => enqueue(saveNow).catch(() => {}), resolveConflict };
 }

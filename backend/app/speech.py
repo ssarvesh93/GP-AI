@@ -4,6 +4,7 @@ Request shapes follow Sarvam's official Python package (sarvamai 0.1.52).
 Audio leaves this computer only when AI_PROVIDER is a real provider and SARVAM_API_KEY is set.
 """
 import base64
+import re
 
 import httpx
 
@@ -84,16 +85,42 @@ def translate(text: str, language: str) -> str:
     return data["translated_text"]
 
 
-def speak(text: str, language: str, voice: str = voices.SAFE, pace: float = voices.PACE, strict: bool = False) -> bytes:
-    """`strict`: fail when the voice is not accepted. Otherwise a patient hears the question in the usual voice."""
+_INDIAN, _ARABIC = re.compile(r"[\u0900-\u0DFF\u1C50-\u1C7F\uABC0-\uABFF]"), re.compile(r"[\u0600-\u06FF]")
+
+
+def not_english(text: str) -> bool:
+    """True when the text has letters of an Indian language or Urdu. Indian languages typed in English letters are not noticed here."""
+    return bool(_INDIAN.search(text) or _ARABIC.search(text))
+
+
+def to_english(text: str) -> str:
+    """The language is found by the service. Text that is English already comes back as it is."""
+    model, source, size = ("sarvam-translate:v1", "ur-IN", 1900) if _ARABIC.search(text) else ("mayura:v1", "auto", 900)
+    out = []
+    for piece in re.findall(rf"(?s).{{1,{size}}}(?=\s|$)|.{{{size}}}", text.strip()):
+        try:
+            data = _post("/translate", json={"input": piece.strip(), "source_language_code": source, "target_language_code": "en-IN", "model": model, "mode": "formal"})
+        except SpeechError as e:
+            if e.refused and not not_english(piece):
+                out.append(piece.strip())  # the service refuses to translate English into English
+                continue
+            raise
+        if not data.get("translated_text"):
+            raise SpeechError("The text could not be translated.")
+        out.append(data["translated_text"].strip())
+    return " ".join(out)
+
+
+def speak(text: str, language: str) -> bytes:
     ask = lambda v: _post("/text-to-speech", json={"text": text[:2500], "language_code": language, "model": voices.model(v), "speaker": v,  # noqa: E731
-                                                   "pace": pace, "enable_preprocessing": True})
+                                                   "pace": voices.PACE, "enable_preprocessing": True})
+    voice = voices.VOICES[language]
     try:
         data = ask(voice)
     except SpeechError as e:
-        if strict or not e.refused or voice == voices.SAFE:
+        if not e.refused or voice == voices.ANY_LANGUAGE:
             raise
-        data = ask(voices.SAFE)
+        data = ask(voices.ANY_LANGUAGE)
     try:
         return base64.b64decode(data["audios"][0], validate=True)
     except (KeyError, IndexError, TypeError, ValueError):

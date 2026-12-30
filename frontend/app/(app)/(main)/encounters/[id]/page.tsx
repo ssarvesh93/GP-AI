@@ -13,7 +13,7 @@ import { ExamStep, HeardValues } from "@/components/workspace/exam-step";
 import { HistoryStep } from "@/components/workspace/history-step";
 import { ListeningChip, ListeningPanel } from "@/components/workspace/listening-panel";
 import { MismatchPanel } from "@/components/workspace/mismatch-panel";
-import { MedicineStep } from "@/components/workspace/medicine-step";
+import { HeardMedicines, MedicineStep } from "@/components/workspace/medicine-step";
 import { PatientQuestions } from "@/components/workspace/patient-questions";
 import { PlanStep } from "@/components/workspace/plan-step";
 import { SafetyPanel } from "@/components/workspace/safety-panel";
@@ -83,13 +83,14 @@ export default function Consultation() {
         <CreditNotice />
         <ListeningPanel listen={listen} w={w} ws={ws} locked={locked} />
         <HeardValues w={w} ws={ws} onOpen={step === "exam" ? undefined : () => go("exam")} />
+        {step !== "medicines" && <HeardMedicines w={w} ws={ws} locked={locked} onOpen={() => go("medicines")} />}
         <div className="consult">
           <div className="stack loose" role="tabpanel" id="step" aria-labelledby={`tab-${step}`}>
             {step === "history" && <HistoryStep {...props} />}
             {step === "exam" && <ExamStep {...props} />}
             {step === "assessment" && <AssessmentStep {...props} />}
             {step === "tests" && <LabReview documents={ws.documents} labs={ws.labs} uploadPath={`/encounters/${id}/documents`} locked={locked} run={async (task) => { await task(); await w.refresh(); }} />}
-            {step === "medicines" && <MedicineStep {...props} />}
+            {step === "medicines" && <MedicineStep {...props} listen={listen} />}
             {step === "plan" && <PlanStep {...props} />}
             {step === "signoff" && <SignOffStep {...props} />}
             <div className="row between">{next ? <Button kind={locked ? undefined : "primary"} onClick={() => go(next[0])}>Next: {next[1]}</Button> : <span />}<IncidentButton encounterId={id} /></div>

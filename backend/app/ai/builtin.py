@@ -7,8 +7,9 @@ The interface always labels its output as demonstration content.
 import re
 
 from ..clinical.textmatch import affirmed, clauses, mentioned
+from ..clinical.dictation import without_ai
 from ..clinical.labs import parse
-from .schemas import (CheckOutput, Consideration, ConversationOutput, Differential, HistoryOutput, ListenOutput, PatientHistoryOutput, Point,
+from .schemas import (CheckOutput, Consideration, ConversationOutput, Differential, HistoryOutput, ListenOutput, MedicinesOutput, PatientHistoryOutput, Point,
                       ProposedQuestion, ReasoningOutput, ReportFinding, ReportOutput, VisitSummary)
 
 FEVER, COUGH = r"fever\w*|febrile|pyrexia", r"cough\w*"
@@ -147,6 +148,7 @@ class BuiltinProvider:
         return {"history": lambda: self._history(context), "reasoning": lambda: self._reasoning(context, passages),
                 "listen": lambda: self._listen(context), "conversation": lambda: self._conversation(context),
                 "patient": lambda: self._patient(context), "report": lambda: self._report(context, images),
+                "medicines": lambda: MedicinesOutput(medicines=without_ai(context.get("transcript", ""))),
                 "check": lambda: CheckOutput(mismatches=[])}[task]()  # the fixed checks already cover what this pack knows
 
     def _report(self, ctx, images) -> ReportOutput:

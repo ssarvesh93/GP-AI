@@ -13,7 +13,7 @@ export interface Me {
   mfa_setup_required: boolean;
   environment: string;
   ai_provider: string;
-  features: Record<"listening" | "spoken_values" | "report_reading" | "mismatch_check" | "area_monitor" | "continuous_questions", boolean>;
+  features: Record<"listening" | "spoken_values" | "report_reading" | "mismatch_check" | "area_monitor" | "continuous_questions" | "spoken_medicines", boolean>;
   pictures_to_ai: boolean; speech_off: string;
   messaging_mode: string;
   idle_minutes: number;
@@ -59,7 +59,7 @@ export interface Alert {
 export type AnswerStatus = "unanswered" | "answered" | "negative" | "unknown" | "declined";
 export interface Question {
   id: string; text: string; original_text: string; reason: string; origin: "ai" | "doctor"; status: "proposed" | "authorized" | "rejected";
-  answer_status: AnswerStatus; answer: string; answered_by: string; verified: boolean; created_at: string;
+  answer_status: AnswerStatus; answer: string; answer_original: string | null; answered_by: string; verified: boolean; created_at: string;
 }
 
 /** The doctor's one permission to ask, and how far each topic is. */
@@ -129,7 +129,7 @@ export interface ConversationSummary {
 }
 export interface Listening {
   speech_off: string; languages: Record<string, string>; listen_only_languages: Record<string, string>;
-  revision: number; heard_waiting: string[]; recordings: Recording[]; suggestions: LiveSuggestions | null; summary: ConversationSummary | null;
+  revision: number; heard_waiting: string[]; heard_medicines: string[]; patient_language: string; recordings: Recording[]; suggestions: LiveSuggestions | null; summary: ConversationSummary | null;
 }
 export interface HistorySummary {
   id: string; created_at: string; outdated: boolean; provider: string; reviewed_at: string | null; reviewed_by_name: string;
@@ -142,8 +142,11 @@ export interface Mismatches {
   ai: { at: string; provider: string; outdated: boolean; items: (Mismatch & { id: string; action: SuggestionState; note: string })[] } | null;
 }
 
+/** A medicine the doctor said. It is not in the prescription until the doctor saves it. */
+export interface HeardMedicine extends OrderFields { id: string; rev: number; quote: string; check: (keyof OrderFields)[]; changes: boolean }
+
 export interface Workspace {
-  mismatches: Mismatches; heard_waiting: Partial<Record<VitalKey, HeardValue>>; heard_alerts: Pick<Alert, "severity" | "title" | "trigger" | "action">[];
+  heard_medicines: HeardMedicine[]; mismatches: Mismatches; heard_waiting: Partial<Record<VitalKey, HeardValue>>; heard_alerts: Pick<Alert, "severity" | "title" | "trigger" | "action">[];
   encounter: Encounter; patient: Patient; allergies: Allergy[]; medications: Medication[]; conditions: Condition[];
   vitals: Partial<Record<VitalKey, Vital>>; missing: string[]; alerts: Alert[]; questions: Question[];
   interview: Interview | null; interview_topics: { key: string; label: string }[];

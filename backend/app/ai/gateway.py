@@ -6,6 +6,7 @@ import time
 
 from sqlalchemy.orm import Session
 
+from .. import speech
 from ..audit import record
 from ..clinical.knowledge import retrieve
 from ..config import get_settings
@@ -17,10 +18,10 @@ from ..services import current_vitals, patient_age, rows
 from . import providers
 from .deidentify import build_context, scrub
 from .prompts import PROMPT_VERSION
-from .schemas import CheckOutput, ConversationOutput, HistoryOutput, InterviewOutput, ListenOutput, PatientHistoryOutput, ReasoningOutput, ReportOutput
+from .schemas import CheckOutput, ConversationOutput, HistoryOutput, InterviewOutput, ListenOutput, MedicinesOutput, PatientHistoryOutput, ReasoningOutput, ReportOutput
 
 log = logging.getLogger("gpai.ai")
-SCHEMAS = {"history": HistoryOutput, "interview": InterviewOutput, "reasoning": ReasoningOutput, "listen": ListenOutput, "conversation": ConversationOutput,
+SCHEMAS = {"history": HistoryOutput, "interview": InterviewOutput, "reasoning": ReasoningOutput, "listen": ListenOutput, "medicines": MedicinesOutput, "conversation": ConversationOutput,
            "patient": PatientHistoryOutput, "report": ReportOutput, "check": CheckOutput}
 
 
@@ -34,6 +35,20 @@ def _check_references(task: str, output: dict, passages: list[dict]) -> dict:
             item["evidence_refs"] = [r for r in item["evidence_refs"] if r in known]
     output["evidence"] = passages
     return output
+
+
+def _in_english(value, key: str = ""):
+    """Whatever language was spoken, the doctor reads English. Words quoted from the record stay exact."""
+    if isinstance(value, dict):
+        return {k: _in_english(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_in_english(v, key) for v in value]
+    if isinstance(value, str) and key not in ("quote", "quotes", "based_on") and speech.not_english(value):
+        try:
+            return speech.to_english(value)
+        except speech.SpeechError:
+            return value
+    return value
 
 
 def _unchecked_reports(db: Session, enc: Encounter, patient: Patient) -> list[dict]:
@@ -59,6 +74,8 @@ def _case(db: Session, enc: Encounter, task: str) -> dict:
         context["reports_read_by_software"] = found
     if task in ("report", "check"):
         context["doctors_working_diagnosis"] = scrub(enc.assessment, patient) or "not recorded"
+    if task == "medicines":  # only what was said counts, so nothing else is sent that could be mistaken for it
+        return {"medicines_already_taken": context["medications"]}
     if task == "check":
         context["plan"] = scrub(enc.plan, patient) or "not recorded"
         context["tests_ordered"] = scrub(enc.investigations_ordered, patient) or "none recorded"
@@ -95,7 +112,7 @@ def run_task(db: Session, enc: Encounter, cur: Current, task: str, *, context: d
         item.provider, item.model = provider.name, provider.model
         result = provider.run(task, context, passages, SCHEMAS[task], item.id, images or [])
         item.model = provider.model
-        item.output, item.status = _check_references(task, result.model_dump(), passages), "ok"
+        item.output, item.status = _check_references(task, _in_english(result.model_dump()), passages), "ok"
     except providers.ProviderError as e:
         item.error = str(e)[:300]
     except Exception as e:  # a provider fault must never break the consultation

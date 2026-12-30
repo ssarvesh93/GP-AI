@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { Interview, Workspace } from "@/lib/types";
 import { useMe } from "../session";
 import { Button, Checkbox, Dialog, Notice } from "../ui";
-import { DeviceVoiceNotice } from "../voice-picker";
+import { DeviceVoiceNotice } from "../voice-samples";
 import { type StepProps, useAction } from "./shared";
 
 type Props = { w: StepProps["w"]; ws: Workspace; small?: boolean };
@@ -29,7 +29,7 @@ export function AskUntilComplete({ w, ws, small }: Props) {
         <p className="small">What is already recorded is not asked again. A critical safety alert ends the questions at once. You or the patient can stop at any time, and every answer waits for your review.</p>
         {noAi && <Notice tone="amber">{me.ai_provider === "builtin" ? "No AI service is connected" : "The AI credit is used up"}, so GP-AI will use a prepared list of questions instead of following the answers.</Notice>}
         <DeviceVoiceNotice />
-        <p className="small"><a href="/settings#voice" target="_blank" rel="noreferrer">Hear and change the voice</a> (opens in a new tab)</p>
+        <p className="small">The questions are spoken in the patient’s language, as heard in the conversation. Keep the microphone on, so that GP-AI notices when the patient changes language.</p>
         <div className="row"><Button type="submit" kind="primary" busy={!!busy} disabled={!chosen.length}>Start asking</Button><Button kind="quiet" onClick={() => setOpen(false)}>Cancel</Button></div>
       </form>
     </Dialog>}
