@@ -90,7 +90,7 @@ export default function Consultation() {
             {step === "history" && <HistoryStep {...props} />}
             {step === "exam" && <ExamStep {...props} />}
             {step === "assessment" && <AssessmentStep {...props} />}
-            {step === "tests" && <LabReview documents={ws.documents} labs={ws.labs} uploadPath={`/encounters/${id}/documents`} locked={locked} run={async (task) => { await task(); await w.refresh(); }} />}
+            {step === "tests" && <LabReview patientId={p.id} documents={ws.documents} labs={ws.labs} uploadPath={`/encounters/${id}/documents`} locked={locked} run={async (task) => { await task(); await w.refresh(); }} />}
             {step === "medicines" && <MedicineStep {...props} listen={listen} />}
             {step === "plan" && <PlanStep {...props} />}
             {step === "signoff" && <SignOffStep {...props} />}

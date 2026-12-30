@@ -1,9 +1,11 @@
 "use client";
-import { Check, FileText, Plus, Sparkles, Upload, X } from "lucide-react";
+import { Camera, Check, FileText, Plus, Smartphone, Sparkles, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "@/lib/api";
+import { onAsk } from "@/lib/connection";
 import { dateTime, day, range } from "@/lib/format";
 import type { LabResult, ReportFile } from "@/lib/types";
+import { PhoneCamera, ReportCamera } from "./report-camera";
 import { useMe } from "./session";
 import { Button, Confirmed, Dialog, Notice, Spinner, Suggested, TextField, Unverified, useToast } from "./ui";
 
@@ -48,6 +50,7 @@ function Reading({ doc, locked, busy, onReview }: { doc: ReportFile; locked?: bo
   const a = doc.analysis!, checked = !!doc.analysis_reviewed_at;
   return <div className={`pencil-box stack tight ${checked ? "accepted" : ""}`}>
     <div className="row between">{checked ? <Confirmed>Compared with the original</Confirmed> : <Suggested>{a.provider === "builtin" ? "Demonstration, not AI" : "Read by AI, not checked"}</Suggested>}<span className="muted small">{dateTime(a.at)}</span></div>
+    {!a.readable && <Notice tone="amber">The AI could not read this clearly, or it is not a medical report. Photograph it again in better light, or enter the values yourself.</Notice>}
     {a.summary && <p>{a.summary}</p>}
     {a.findings.length > 0 && <ul className="dots">{a.findings.map((f, i) => <li key={i}>{f.importance === "urgent" ? <strong>Urgent: {f.text}</strong> : f.importance === "important" ? <strong>{f.text}</strong> : f.text}</li>)}</ul>}
     {a.fits_case.length > 0 && <div><h3>With this patient’s findings</h3><ul className="dots small">{a.fits_case.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
@@ -58,8 +61,8 @@ function Reading({ doc, locked, busy, onReview }: { doc: ReportFile; locked?: bo
 }
 
 /** Upload, compare with the original, then confirm, correct or reject each value. */
-export function LabReview({ documents, labs, uploadPath, locked, run, onUploaded }: {
-  documents: ReportFile[]; labs: LabResult[]; uploadPath: string; locked?: boolean;
+export function LabReview({ documents, labs, patientId, uploadPath, locked, run, onUploaded }: {
+  documents: ReportFile[]; labs: LabResult[]; patientId: string; uploadPath: string; locked?: boolean;
   /** Performs one change, then refreshes the screen. */
   run: (task: () => Promise<unknown>) => Promise<void>; onUploaded?: () => void;
 }) {
@@ -69,6 +72,8 @@ export function LabReview({ documents, labs, uploadPath, locked, run, onUploaded
   const [busy, setBusy] = useState("");
   const [reading, setReading] = useState<string[]>([]);
   const [view, setView] = useState<ReportFile | null>(null);
+  const [taking, setTaking] = useState<"" | "camera" | "phone">("");
+  useEffect(() => onAsk((what) => { if (!locked && (what === "camera" || what === "phone")) setTaking(what); }), [locked]);
   const [edit, setEdit] = useState<{ doc: ReportFile; result?: LabResult } | null>(null);
 
   async function go(key: string, task: () => Promise<unknown>) {
@@ -106,8 +111,8 @@ export function LabReview({ documents, labs, uploadPath, locked, run, onUploaded
   return (
     <div className="stack">
       {!locked && <div className="row between">
-        <p className="muted small">PDF, JPG or PNG, one or more at a time. {me.features.report_reading ? "Each one is read as soon as it is added." : "Values are read from text PDFs. Photos and scans need typing in."}{canRead && me.ai_provider !== "builtin" && ` Text reports go to the AI without the patient’s name. ${me.pictures_to_ai ? "Photos and scans go as they are, with any name printed on them, so cover the name first if you do not want it sent." : "Photos and scans are not sent."}`}</p>
-        <Button icon={<Upload size={17} aria-hidden />} busy={busy === "upload"} onClick={() => input.current?.click()}>Add a report</Button>
+        <p className="muted small">Add a PDF or picture, or photograph a paper report. {me.features.report_reading ? "Each one is read as soon as it is added." : "Values are read from text PDFs. Photos and scans need typing in."}{canRead && me.ai_provider !== "builtin" && ` Text reports go to the AI without the patient’s name. ${me.pictures_to_ai ? "Photos and scans go as they are, with any name printed on them, so cover the name first if you do not want it sent." : "Photos and scans are not sent."}`}</p>
+        <div className="row"><Button icon={<Upload size={17} aria-hidden />} busy={busy === "upload"} onClick={() => input.current?.click()}>Add a file</Button><Button icon={<Camera size={17} aria-hidden />} onClick={() => setTaking("camera")}>Take a photo</Button><span className="not-phone"><Button kind="quiet" icon={<Smartphone size={17} aria-hidden />} onClick={() => setTaking("phone")}>Use my phone</Button></span></div>
         <input ref={input} type="file" accept="application/pdf,image/png,image/jpeg" hidden multiple onChange={(e) => {
           const files = [...(e.target.files ?? [])];
           e.target.value = "";
@@ -149,6 +154,8 @@ export function LabReview({ documents, labs, uploadPath, locked, run, onUploaded
         );
       })}
       {documents.length > 0 && <p className="muted small">Range comparison uses only the range printed on each report. It is not a diagnosis. Interpret every result with the patient’s clinical picture.</p>}
+      {taking === "camera" && <Dialog large title="Photograph a report" onClose={() => setTaking("")}><ReportCamera usePhone={() => setTaking("phone")} onDone={async (file) => { await run(() => api(uploadPath, { file })); setTaking(""); toast("The report was added."); onUploaded?.(); }} /></Dialog>}
+      {taking === "phone" && <PhoneCamera patientId={patientId} target={uploadPath.startsWith("/encounters/") ? { encounter_id: uploadPath.split("/")[2] } : { patient_id: patientId }} onArrived={() => run(async () => {})} onClose={() => setTaking("")} />}
       {view && <Dialog large title={view.filename} onClose={() => setView(null)}>
         {view.mime === "application/pdf" ? <iframe className="preview" title={view.filename} src={`/api/documents/${view.id}/file`} /> : <img className="preview" alt={`Original report ${view.filename}`} src={`/api/documents/${view.id}/file`} />}
         <a href={`/api/documents/${view.id}/file`} target="_blank" rel="noreferrer">Open in a new tab</a>

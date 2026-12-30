@@ -297,3 +297,18 @@ img.preview { height: auto; max-height: 70dvh; object-fit: contain; }
 .main:has(.drishti) .consult > aside { max-height: calc(100dvh - 320px); }
 @media (max-width: 860px) { .drishti { left: 10px; right: 10px; width: auto; bottom: calc(70px + env(safe-area-inset-bottom)); max-height: 46dvh; } }
 @media print { .drishti { display: none; } }
+
+/* photos of paper reports */
+.camera { background: #10181f; color: #fff; border-radius: var(--radius); min-height: 180px; display: grid; place-items: center; overflow: hidden; }
+.camera .muted { color: #c9d3dc; padding: 20px; }
+.camera video, .camera img { display: block; max-width: 100%; max-height: 58dvh; }
+.camera video[hidden] { display: none; }
+.camera.zoom { display: block; max-height: 58dvh; overflow: auto; }
+.camera.zoom img { max-width: none; max-height: none; }
+@media (max-width: 640px) { .camera video, .camera img, .camera.zoom { max-height: 44dvh; } .not-phone { display: none; } }
+.shots { display: flex; flex-wrap: wrap; gap: 10px; }
+.shots li { position: relative; }
+.shots img { height: 96px; display: block; border: 1px solid var(--rule-strong); border-radius: 4px; }
+.shots .icon-btn { position: absolute; right: 2px; bottom: 2px; background: var(--paper); }
+.numbered { list-style: decimal; padding-left: 22px; display: grid; gap: 5px; }
+.qr { width: min(100%, 300px); justify-self: center; background: #fff; }

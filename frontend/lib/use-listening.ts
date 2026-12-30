@@ -222,9 +222,19 @@ export function useListening(id: string, w: WorkspaceApi) {
       const s = suggested.current;
       if (!s.busy && heardCount(latest.current) > s.heard && Date.now() - s.at >= SUGGEST_EVERY) suggest();
     }, 2000);
-    const lock = navigator.wakeLock?.request("screen").catch(() => null); // keeps a phone or tablet awake while listening
-    return () => { clearInterval(timer); lock?.then((l) => l?.release()).catch(() => {}); };
+    return () => clearInterval(timer);
   }, [mic, suggest]);
+
+  // A phone or tablet whose screen locks also stops the microphone. The browser ends the request when the page is hidden, so it is made again.
+  const listening = mic === "on" || awake;
+  useEffect(() => {
+    if (!listening) return;
+    let lock: Promise<WakeLockSentinel | null> | undefined;
+    const keep = () => { if (document.visibilityState === "visible") lock = navigator.wakeLock?.request("screen").catch(() => null); };
+    keep();
+    document.addEventListener("visibilitychange", keep);
+    return () => { document.removeEventListener("visibilitychange", keep); lock?.then((l) => l?.release()).catch(() => {}); };
+  }, [listening]);
 
   useEffect(() => {
     if (mic === "off" && !unsent) return;

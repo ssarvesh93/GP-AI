@@ -90,7 +90,7 @@ possible conditions. analyse_reports: what the uploaded reports show.
 - write:...: the doctor dictates text for that field. prescribe: the doctor dictates a medicine.
 - save_values: save the measurements that were heard. save_medicines: add the medicines that were heard.
 - follow_up: the next appointment. reminder:...: a reminder to the patient about it. whats_left: what the doctor may have forgotten.
-- reopen: unlock the note again. print: print for the patient. add_report: upload a report.
+- reopen: unlock the note again. print: print for the patient. add_report: upload a file. photo: photograph a paper report. phone_camera: use the phone for that.
 - prepare_note: prepare the notes. finish: the consultation is over. mute and unmute: the assistant's voice. off: the assistant itself.
 Answer none when it is talk to the patient, a question about medicine, or when you are not sure."""
 

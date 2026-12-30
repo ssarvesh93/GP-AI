@@ -21,7 +21,7 @@ const FIELD: Record<TextField, [label: string, step: string]> = {
 const BY_STEP: Record<string, TextField> = { history: "history", exam: "examination", assessment: "assessment", tests: "investigations_ordered", plan: "plan" };
 const COMMANDS: [string, string[]][] = [
   ["Move around", ["open history", "open examination", "open assessment", "open reports", "open medicines", "next", "go back"]],
-  ["Look and analyse", ["show medical history", "present your analysis", "analyse the reports", "upload a report", "show suggestions", "check the medicines"]],
+  ["Look and analyse", ["show medical history", "present your analysis", "analyse the reports", "take a photo of the report", "use my phone", "upload a report", "show suggestions", "check the medicines"]],
   ["Talk with the patient", ["suggest questions", "ask the patient", "stop asking", "start recording", "stop recording", "summarise the conversation"]],
   ["Write", ["complaint is fever for three days", "write in the plan: rest and fluids", "prescribe paracetamol 500 mg twice daily for five days"]],
   ["Save", ["save the values", "save the medicines", "yes", "cancel"]],
@@ -168,7 +168,7 @@ export function Drishti({ w, ws, listen, step, go, steps }: Props) {
           visit("tests");
           if (!me.features.report_reading) return tell("Reading of reports is switched off.");
           const docs = n.ws.documents;
-          if (!docs.length) return tell("No reports have been added yet.", "Add one with the Upload button on this page.");
+          if (!docs.length) return tell("No reports have been added yet.", "Add a file, or say “Drishti, take a photo”.");
           const can = docs.filter((d) => d.analysis_status !== "done" && (d.mime === "application/pdf" || me.pictures_to_ai));
           let failed = "";
           for (const [i, d] of can.entries()) {
@@ -236,7 +236,13 @@ export function Drishti({ w, ws, listen, step, go, steps }: Props) {
         case "print":
           visit("signoff");
           return tell(n.ws.encounter.status === "finalized" ? "Please use the print buttons on your screen." : "Printing is possible after you finalize.");
-        case "add_report": visit("tests"); return tell("Please choose the file with the Upload button.", "A browser opens files only when you press the button yourself. I read each report as soon as it is added.");
+        case "photo": case "phone_camera": {
+          const what = c.name === "photo" ? "camera" : "phone", here = n.step === "tests";
+          visit("tests");
+          setTimeout(() => ask(what), here ? 0 : 400); // the page must be there first
+          return tell(what === "phone" ? "Please scan the code with your phone." : "The camera is on your screen.", what === "camera" ? "Say “Drishti, take the photo” or press the button." : undefined);
+        }
+        case "add_report": visit("tests"); return tell("Please choose the file with the Add a file button.", "A browser opens files only when you press the button yourself. I read each report as soon as it is added.");
         case "reminder": {
           if (c.arg === "none") {
             if (n.ws.encounter.status === "finalized" || !n.ws.encounter.reminder_channel) return tell("No reminder is waiting here.");

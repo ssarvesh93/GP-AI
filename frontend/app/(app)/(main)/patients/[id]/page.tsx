@@ -90,7 +90,7 @@ export default function PatientProfile() {
 
       {tab === "reports" && <div className="stack loose">
         <section className="sheet"><header><h2>Trends</h2></header><Trends labs={data.labs} /></section>
-        <LabReview documents={data.documents} labs={data.labs} uploadPath={`/patients/${p.id}/documents`} run={async (task) => { await task(); await load(); }} />
+        <LabReview patientId={p.id} documents={data.documents} labs={data.labs} uploadPath={`/patients/${p.id}/documents`} run={async (task) => { await task(); await load(); }} />
       </div>}
 
       {tab === "details" && <div className="columns">

@@ -185,7 +185,8 @@ def test_the_replies_are_spoken_once(doc, heard):  # noqa: F811
     ("Schedule the next appointment in two weeks", "follow_up", "14"), ("Book an appointment on 15 January.", "follow_up", "16"), ("Schedule an appointment next Monday.", "follow_up", "5"),
     ("Follow up tomorrow.", "follow_up", "1"), ("In two weeks.", "follow_up", "14"), ("Set up the follow-up.", "follow_up", ""), ("Follow up on 31 February.", "unknown", ""),
     ("Set up WhatsApp.", "reminder", "whatsapp"), ("Email.", "reminder", "email"), ("Set up a reminder by email.", "reminder", "email"), ("Remind the patient.", "reminder", ""),
-    ("Cancel the reminder.", "reminder", "none"), ("What did I forget?", "whats_left", ""), ("Return to draft.", "reopen", ""), ("Print it.", "print", ""), ("Upload a report.", "add_report", "")])
+    ("Cancel the reminder.", "reminder", "none"), ("What did I forget?", "whats_left", ""), ("Return to draft.", "reopen", ""), ("Print it.", "print", ""), ("Upload a report.", "add_report", ""),
+    ("Take a photo of the report.", "photo", ""), ("Take the photo.", "photo", ""), ("Scan the report.", "photo", ""), ("Use my phone.", "phone_camera", ""), ("Use my phone as the camera.", "phone_camera", "")])
 def test_appointments_and_reminders(said, name, arg):
     _, (c,) = assistant.take("Drishti, " + said, today=date(2026, 12, 30))
     assert (c.name, c.arg) == (name, arg)

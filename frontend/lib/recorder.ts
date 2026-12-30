@@ -45,6 +45,10 @@ export class Recorder {
     node.port.onmessage = (e: MessageEvent<Int16Array<ArrayBuffer>>) => r.take(e.data);
     ctx.createMediaStreamSource(stream).connect(node);
     stream.getAudioTracks()[0].addEventListener("ended", () => { if (r.running) on.lost("The microphone was disconnected."); });
+    // Phones and tablets silence the microphone when the screen locks, a call comes in or another app takes it.
+    let silenced: ReturnType<typeof setTimeout> | undefined;
+    stream.getAudioTracks()[0].addEventListener("mute", () => { silenced = setTimeout(() => { if (r.running) on.lost("This device stopped the microphone. The screen was locked, or a call or another app took it."); }, 4000); });
+    stream.getAudioTracks()[0].addEventListener("unmute", () => clearTimeout(silenced));
     ctx.addEventListener("statechange", () => { if (r.running && ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(() => {}); });
     return r;
   }

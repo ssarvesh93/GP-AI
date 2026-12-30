@@ -99,6 +99,7 @@ The window prints one link for each name. Send each person their own link privat
 | To | Say "Drishti", then for example |
 | --- | --- |
 | Move around | open history, examination, assessment, reports, medicines, plan or sign off; next; go back |
+| Photograph a report | take a photo of the report; take the photo; use my phone |
 | Look and analyse | show medical history; present your analysis; analyse the reports; show suggestions; hide suggestions; check the medicines |
 | Talk with the patient | suggest questions; ask the patient; stop asking; start recording; stop recording; summarise the conversation |
 | Write | complaint is fever for three days; diagnosis is viral fever; write in the plan: rest and fluids; note that the pain is worse at night |
@@ -132,6 +133,8 @@ Every doctor sees a notice that AI features cannot be used because the credit is
 ## Reports, warnings and limits
 
 - **Reports.** Under Reports, add PDFs, photos or scans, one or more at a time. The AI reads each one straight away and shows its findings, the values and what you should check. Everything stays marked as unchecked until you compare it with the original. Text reports are sent without the patient's name. Photos and scans are sent as they are, including any name printed on them.
+- **A paper report.** Choose **Take a photo** on any device. On a phone or tablet, use the camera on the page, or **Use the camera app**. On a laptop, choose **Use my phone**, because most laptop cameras cannot show small print: scan the code with the phone, take the photos there, and they appear on the laptop. Each photo is checked for light and sharpness, and up to six pages become one report.
+  - The phone must be able to reach GP-AI, so start it with `--invite`, `--share` or `--lan`. With `--share`, the phone is also asked for an allowed email address. With `--lan`, the phone uses its camera app, because browsers show a camera in a page only on secure addresses.
 - **Does it fit together?** Beside each consultation, GP-AI points out medicines, diagnoses, findings and reports that do not match. Fixed checks run on every change. The AI looks again a few seconds after the diagnosis, a medicine or a report changes. Nothing is changed or blocked.
 - **Limits.** Doctors can change the numbers that raise an alert for vital signs, with a reason, and put back the default at any time.
 - **Area monitor.** The Today page counts illnesses and symptoms by week and area, without names. [What is stored](docs/AREA-DATA.md).

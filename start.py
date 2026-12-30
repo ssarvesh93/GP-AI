@@ -412,6 +412,7 @@ def main():
     if args.lan:
         address, host = lan_address(), "0.0.0.0"
         env["DEV_ORIGINS"] = address
+        os.environ["APP_URL"] = f"http://{address}:3000"  # links and the code for photos must open on the other device
     group = {} if WINDOWS else {"start_new_session": True}
     tunnel, api_env, mode = None, dict(os.environ), "dev"
     invites = {name.strip(): secrets.token_urlsafe(32) for name in args.invite or [] if name.strip()}

@@ -23,6 +23,8 @@ export async function proxy(request: NextRequest) {
   // Cloudflare marks everything it passes on, so a request counts as local only without its marks.
   if (LOCAL.includes(request.headers.get("host") ?? "") && !request.headers.has("cf-ray") && !request.headers.has("cf-connecting-ip")) return NextResponse.next();
   const { pathname } = request.nextUrl;
+  // A phone that scans the code for photos has no private link. This page holds nothing, and its two requests need the key from the code.
+  if (pathname === "/photo" || pathname === "/icon.svg" || pathname === "/api/photo" || pathname.startsWith("/_next/static/")) return NextResponse.next();
   if (pathname === "/invite") {
     if (request.method === "POST") {
       const key = (await request.text()).slice(0, 200);

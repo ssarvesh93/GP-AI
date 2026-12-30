@@ -27,7 +27,7 @@ FIELDS = {"complaint": r"(?:chief |main |presenting )?complaint", "history": r"(
           "investigations_ordered": r"tests?(?: ordered)?|investigations?", "follow_up_note": r"follow[- ]?up note"}
 NAMES = ("open", "next", "back", "show_suggestions", "hide_suggestions", "suggest_questions", "ask_patient", "stop_asking", "start_recording", "stop_recording",
          "summarise", "patient_summary", "review_case", "check_medicines", "find_medicines", "write", "follow_up", "save_values", "save_medicines", "prepare_note",
-         "finish", "analyse_reports", "reminder", "whats_left", "reopen", "print", "add_report", "mute", "unmute", "yes", "no", "help", "off", "prescribe", "values")
+         "finish", "analyse_reports", "reminder", "whats_left", "reopen", "print", "add_report", "photo", "phone_camera", "mute", "unmute", "yes", "no", "help", "off", "prescribe", "values")
 # These are things the doctor says for the record, so the words stay in the conversation, without the name.
 KEPT = ("prescribe", "values")
 
@@ -70,6 +70,8 @@ _SIMPLE = [
     ("whats_left", r"(?:what (?:is|else is|have i|did i|do i|should i do|is still|else)(?: (?:left|missing|forget|forgotten|forgot|next|need|to do|pending|remaining|i))*|(?:did|have) i (?:forget|forgotten|miss|missed)(?: (?:anything|something))?|(?:check|show)(?: me)? what is (?:left|missing|pending)|anything (?:left|missing|else))"),
     ("reopen", r"(?:return|go back|change back|reopen|move)(?: (?:it|this|the consultation|the note))? to draft|reopen(?: (?:the|this))? (?:consultation|case|draft)|unlock(?: (?:it|the fields))?"),
     ("print", r"print(?: (?:it|this|out|the|for|patient|patient's|instructions?|prescription|case sheet|copy|a))*"),
+    ("phone_camera", r"(?:use|connect|open)(?: (?:my|the|a))* (?:phone|mobile)(?: (?:as (?:the |a )?)?camera)?(?: for (?:the |this )?(?:report|photos?))?"),
+    ("photo", r"(?:take|click|capture)(?: (?:a|an|the|another|one|more))* (?:photos?|pictures?|snaps?|images?)(?: of (?:the |this |a |paper )*(?:reports?|scans?|papers?|pages?|documents?))?|photograph(?: (?:the|this|a|paper))* (?:reports?|scans?|papers?|pages?|documents?)|open (?:the )?camera|scan (?:the |this |a )?(?:report|paper|page|document)"),
     ("add_report", r"(?:upload|add|attach)(?: (?:a|an|the|new|another|lab|medical))* (?:reports?|scans?|documents?|files?|x[- ]?rays?)"),
     ("next", r"(?:go to |open |show )?(?:the )?next(?: (?:page|step|tab|screen|section))?|move on|continue"),
     ("back", r"(?:go |move )?back|(?:go to |open )?(?:the )?previous(?: (?:page|step|tab|screen|section))?"),

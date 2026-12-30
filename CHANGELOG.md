@@ -1,5 +1,14 @@
 # What changed
 
+## 1.7.0
+
+- **Photograph a paper report** on a laptop, tablet or phone. Reports has three buttons: Add a file, Take a photo, and Use my phone. Up to six pages become one report.
+- Each photo is checked before it is used. GP-AI warns when it is too dark or blurred, shows no print, or has too little detail for small print, and offers to take it again. The doctor can enlarge it, and can use it anyway.
+- **Use my phone** turns the doctor's phone into the camera for a patient who is open on a laptop. The phone scans a code, needs no sign-in, and the photos appear on the laptop by themselves. The code works for 15 minutes, only adds reports to that one patient, and shows no record.
+- Drishti: "take a photo of the report", "take the photo" and "use my phone".
+- When the AI could not read a report clearly, the report now says so and suggests taking the photo again.
+- The screen of a phone or tablet stays on while Drishti is on, also without a recording. If the device stops the microphone because of a call or another app, GP-AI says so.
+
 ## 1.6.0
 
 - **Drishti**, a voice assistant for the doctor. Start consultation opens the question whether the patient agreed. After that tick Drishti is on, says so on the screen, and carries out commands that begin with its name, such as "Drishti, open medicines". It goes off when the consultation is finalized or the page is left, and is offered again with the next one. The README has the list of commands.

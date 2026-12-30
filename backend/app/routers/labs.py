@@ -35,7 +35,7 @@ def _document(db: Session, doc: Document) -> dict:
         "labs": [dump(r) for r in rows(db, LabResult, LabResult.document_id == doc.id)]}
 
 
-def _store(db: Session, cur: Current, patient: Patient, enc: Encounter | None, file: UploadFile) -> Document:
+def store(db: Session, cur: Current, patient: Patient, enc: Encounter | None, file: UploadFile) -> Document:
     limit = get_settings().max_upload_mb
     data = file.file.read(limit * 1024 * 1024 + 1)
     if len(data) > limit * 1024 * 1024:
@@ -75,7 +75,7 @@ def _store(db: Session, cur: Current, patient: Patient, enc: Encounter | None, f
 @router.post("/encounters/{encounter_id}/documents")
 def upload_to_encounter(encounter_id: str, file: UploadFile = File(), cur: Current = Depends(doctor), db: Session = Depends(get_db)):
     enc = open_encounter(db, encounter_id)
-    _store(db, cur, get_or_404(db, Patient, enc.patient_id), enc, file)
+    store(db, cur, get_or_404(db, Patient, enc.patient_id), enc, file)
     out = workspace(db, enc)
     db.commit()
     return out
@@ -83,7 +83,7 @@ def upload_to_encounter(encounter_id: str, file: UploadFile = File(), cur: Curre
 
 @router.post("/patients/{patient_id}/documents", status_code=201)
 def upload_to_patient(patient_id: str, file: UploadFile = File(), cur: Current = Depends(doctor), db: Session = Depends(get_db)):
-    doc = _store(db, cur, get_or_404(db, Patient, patient_id, "Patient"), None, file)
+    doc = store(db, cur, get_or_404(db, Patient, patient_id, "Patient"), None, file)
     db.commit()
     return _document(db, doc)
 
