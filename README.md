@@ -75,6 +75,8 @@ Some visitors see the page but the app stays closed, because Cloudflare's email 
 py start.py --invite "Dr Rao" "Dr Khan"
 ```
 
+The links appear only when they work from outside. Cloudflare usually needs a minute to publish a new link, and sometimes up to 30 minutes. Do not restart while it waits, because each start makes new links. If the app says that the network blocks the connection, use a phone hotspot.
+
 The window prints one link for each name. Send each person their own link privately, and send all of it, including the part after `#`. No code is needed. Whoever has a link can open the app, so ask them not to pass it on. All links stop working when you stop the app.
 
 ## Listening to a consultation

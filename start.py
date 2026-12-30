@@ -21,6 +21,7 @@ import secrets
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -215,8 +216,8 @@ def note_sign_in(line: str):
             pass  # a full disk must not stop the sharing
 
 
-def open_tunnel(emails: list[str], group: dict) -> tuple[subprocess.Popen, str]:
-    """Starts the tunnel and returns its address. Cloudflare admits only these emails, after a code sent to them.
+def open_tunnel(emails: list[str], group: dict) -> tuple[subprocess.Popen, str, threading.Event]:
+    """Starts the tunnel and returns its address, and an event for when it is connected. Cloudflare admits only these emails, after a code sent to them.
     With no emails, everything is let through and frontend/proxy.ts asks for the key of a private link."""
     program = tunnel_program()
     config = ROOT / ".tools" / "tunnel.yml"
@@ -224,10 +225,12 @@ def open_tunnel(emails: list[str], group: dict) -> tuple[subprocess.Popen, str]:
     allowed = [part for e in emails for part in ("--allowed-mail", e)]
     process = subprocess.Popen([program, "--config", config, "--no-autoupdate", "tunnel", "--loglevel", "debug", "--url", "http://127.0.0.1:3000", *allowed],
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **group)
-    lines, address, ready = [], [], threading.Event()
+    lines, address, ready, connected = [], [], threading.Event(), threading.Event()
 
     def read():
         for line in process.stdout:  # keeps reading for as long as it runs, or the program would stall
+            if "Registered tunnel connection" in line:
+                connected.set()
             if address:
                 note_sign_in(line)
                 continue
@@ -242,7 +245,111 @@ def open_tunnel(emails: list[str], group: dict) -> tuple[subprocess.Popen, str]:
     if not address:
         end(process)
         stop("The internet address could not be opened. Nothing is shared.\n" + "\n".join(lines[-3:]))
-    return process, address[0]
+    return process, address[0], connected
+
+
+# Cloudflare's own name servers for these addresses. Asking them directly shows the moment a new address is published. Asking the
+# usual way too early makes this computer, or the internet provider, remember "does not exist" for a while.
+NAME_SERVERS = ("kevin.ns.cloudflare.com", "marjory.ns.cloudflare.com")
+
+
+def ask_name_server(server: str, host: str, port: int = 53) -> list[str] | None:
+    """The IPv4 addresses of a name. Empty: it does not exist yet. None: no usable reply, for example because the network blocks this."""
+    number = secrets.token_bytes(2)
+    question = b"".join(bytes([len(part)]) + part.encode() for part in host.split(".")) + b"\0\0\1\0\1"
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(4)
+            s.connect((socket.gethostbyname(server), port))
+            s.send(number + b"\0\0\0\1\0\0\0\0\0\0" + question)
+            r = s.recv(2048)
+        if r[:2] != number or not r[2] & 0x04 or r[3] & 15 not in (0, 3):  # only the word of the server in charge counts
+            return None
+        found, at = [], 12 + len(question)
+        for _ in range(int.from_bytes(r[6:8], "big")):
+            while r[at] and r[at] < 192:
+                at += r[at] + 1
+            at += 2 if r[at] else 1
+            kind, size = int.from_bytes(r[at:at + 2], "big"), int.from_bytes(r[at + 8:at + 10], "big")
+            at += 10
+            if kind == 1:
+                found.append(socket.inet_ntoa(r[at:at + size]))
+            at += size
+        return found
+    except (OSError, IndexError):
+        return None
+
+
+def ask_google(host: str) -> list[str] | None:
+    try:
+        with urllib.request.urlopen(f"https://dns.google/resolve?name={host}&type=A", timeout=8) as r:
+            return [a["data"] for a in json.load(r).get("Answer", []) if a["type"] == 1]
+    except (OSError, ValueError):
+        return None
+
+
+def answers(host: str, ip: str) -> bool:
+    """The address leads to this app. Any reply below 500 will do, because a visitor without a link is refused."""
+    try:
+        with socket.create_connection((ip, 443), timeout=10) as plain, ssl.create_default_context().wrap_socket(plain, server_hostname=host) as s:
+            s.sendall(f"GET /login HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+            return re.match(rb"HTTP/\S+ [1-4]", s.recv(64)) is not None
+    except ssl.SSLError:
+        return True  # some virus scanners sit in between, so this cannot be checked here
+    except OSError:
+        return False
+
+
+OFFLINE = """
+This network does not let the sharing program connect to Cloudflare. It needs port 7844, which some offices, hospitals and
+Wi-Fi networks block. Connect this computer to a phone hotspot. The program tries again by itself, so leave this window open."""
+
+
+def wait_until_reachable(address: str, connected: threading.Event, alive, minutes: float = 40, pause: float = 5) -> str:
+    """Waits until people elsewhere can open the address: open | offline | unpublished | unknown | stopped."""
+    host, start, told, asked, result = address.removeprefix("https://"), time.monotonic(), set(), -1e9, "offline"
+
+    def tell(key: str, text: str):
+        if key not in told:
+            told.add(key)
+            print(text, flush=True)
+
+    while (waited := time.monotonic() - start) < minutes * 60:
+        if not alive():
+            return "stopped"
+        if not connected.is_set():
+            if waited > 60:
+                tell("offline", OFFLINE)
+        else:
+            tell("wait", "\nThe link is made. Waiting until Cloudflare publishes it. This often takes a minute, and sometimes up to 30 minutes.\n"
+                         "Please do not restart: that makes a new link and the waiting starts again. You can already use the app on this computer.")
+            found = next((a for n in NAME_SERVERS if (a := ask_name_server(n, host)) is not None), None)
+            if found is None and waited > 90 and time.monotonic() - asked > 120:
+                asked, found = time.monotonic(), ask_google(host)
+            result = "unknown" if found is None and result != "unpublished" else "unpublished"
+            if found and answers(host, found[0]):
+                return "open"
+            if fives := int(waited // 300):
+                tell(f"{fives}", f"Still waiting, {fives * 5} minutes so far.")
+        time.sleep(pause)
+    return result
+
+
+NOT_REACHABLE = {
+    "offline": "The links do not work, because this network blocks the connection to Cloudflare. Use a phone hotspot and start again.",
+    "unpublished": "Cloudflare has still not published the links, so they do not work yet. Leave this window open and try them later, or start again for new ones.",
+    "unknown": "This computer could not check whether the links work. Try one on a phone with mobile data before you send them.",
+}
+
+
+def known_here(address: str) -> bool:
+    """Whether this computer's own name lookup finds the address."""
+    if WINDOWS:
+        subprocess.run(["ipconfig", "/flushdns"], capture_output=True)
+    try:
+        return bool(socket.getaddrinfo(address.removeprefix("https://"), 443))
+    except OSError:
+        return False
 
 
 def closed_to_strangers(address: str) -> bool:
@@ -316,7 +423,7 @@ def main():
     if args.share or invites:
         print("Preparing the shared version. This takes about a minute.")
         run(node, "node_modules/next/dist/bin/next", "build", cwd=FRONTEND)
-        tunnel, address = open_tunnel(emails, group)
+        tunnel, address, connected = open_tunnel(emails, group)
         api_env["APP_URL"], mode = address, "start"  # invitation links must open for the person elsewhere
     api = subprocess.Popen([PY, "-m", "uvicorn", "app.main:app", "--port", "8000", "--log-level", "warning"], cwd=BACKEND, env=api_env, **group)
     web = subprocess.Popen([node, "node_modules/next/dist/bin/next", mode, "-H", host, "-p", "3000"], cwd=FRONTEND, env=env, **group)
@@ -341,6 +448,19 @@ def main():
             remember(git("rev-parse", "HEAD"), schema())
             if args.lan:
                 print(f"On your phone or tablet: http://{address}:3000  (fictional patients only)")
+            if not args.no_browser:
+                webbrowser.open("http://localhost:3000")
+            if tunnel:
+                state = wait_until_reachable(address, connected, lambda: all(x.poll() is None for x in (api, web, tunnel)))
+                if state == "stopped":
+                    break
+                if state != "open":
+                    print("\n" + NOT_REACHABLE[state])
+                elif not known_here(address):
+                    print("\nThe links work, but this computer's internet provider does not find them yet. If a link does not open for you or for a doctor,\n"
+                          "use mobile data, or choose Cloudflare under Secure DNS in the browser's privacy settings.")
+                else:
+                    print("\nThe links work now.")
             if args.share:
                 print(f"""
 Send this to {", ".join(emails)}:
@@ -358,8 +478,6 @@ The link stops when you stop the app, and it is different each time.""")
                 print("They then choose \"Register as a doctor\". Use invented patients only.\n"
                       "Keep this computer awake, online and this window open. All links stop when you stop the app, and new ones are made each time.")
             print("Press Ctrl+C here to stop it.\n")
-            if not args.no_browser:
-                webbrowser.open("http://localhost:3000")
             break
         while api.poll() is None and web.poll() is None:
             time.sleep(1)

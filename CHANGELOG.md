@@ -1,5 +1,10 @@
 # What changed
 
+## 1.3.1
+
+- `--invite` and `--share` show the links only when they really open from outside. Before, the links were shown at once, although Cloudflare can take up to 30 minutes to publish a new one.
+- If a network blocks the connection to Cloudflare, the app says so and what to do.
+
 ## 1.3.0
 
 - **Let the AI ask until it has enough**: the doctor allows the topics once, and GP-AI then asks the patient question after question, following the answers, until every topic is complete.
