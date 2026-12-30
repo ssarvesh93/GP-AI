@@ -107,6 +107,14 @@ class ListenOutput(Strict):
         return self
 
 
+class CommandOutput(Strict):
+    command: Literal["open:history", "open:exam", "open:assessment", "open:tests", "open:medicines", "open:plan", "open:signoff", "next", "back",
+                     "show_suggestions", "hide_suggestions", "suggest_questions", "ask_patient", "stop_asking", "start_recording", "stop_recording",
+                     "summarise", "patient_summary", "review_case", "analyse_reports", "check_medicines", "find_medicines", "write:complaint", "write:history",
+                     "write:examination", "write:assessment", "write:plan", "write:investigations_ordered", "write:follow_up_note", "save_values",
+                     "save_medicines", "prescribe", "prepare_note", "finish", "follow_up", "reminder", "reminder:email", "reminder:whatsapp", "reminder:sms", "whats_left", "reopen", "print", "add_report", "mute", "unmute", "help", "off", "none"]
+
+
 class SpokenMedicine(Strict):
     drug: str = Field(description="Name of the medicine only. Correct the spelling when the medicine is certain. Keep a brand name as said.")
     strength: str = Field(description="Such as 500 mg. Empty when not said.")

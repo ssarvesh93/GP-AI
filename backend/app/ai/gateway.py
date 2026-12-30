@@ -18,10 +18,10 @@ from ..services import current_vitals, patient_age, rows
 from . import providers
 from .deidentify import build_context, scrub
 from .prompts import PROMPT_VERSION
-from .schemas import CheckOutput, ConversationOutput, HistoryOutput, InterviewOutput, ListenOutput, MedicinesOutput, PatientHistoryOutput, ReasoningOutput, ReportOutput
+from .schemas import CheckOutput, CommandOutput, ConversationOutput, HistoryOutput, InterviewOutput, ListenOutput, MedicinesOutput, PatientHistoryOutput, ReasoningOutput, ReportOutput
 
 log = logging.getLogger("gpai.ai")
-SCHEMAS = {"history": HistoryOutput, "interview": InterviewOutput, "reasoning": ReasoningOutput, "listen": ListenOutput, "medicines": MedicinesOutput, "conversation": ConversationOutput,
+SCHEMAS = {"history": HistoryOutput, "interview": InterviewOutput, "reasoning": ReasoningOutput, "listen": ListenOutput, "medicines": MedicinesOutput, "command": CommandOutput, "conversation": ConversationOutput,
            "patient": PatientHistoryOutput, "report": ReportOutput, "check": CheckOutput}
 
 

@@ -4,12 +4,13 @@ Request shapes follow Sarvam's official Python package (sarvamai 0.1.52).
 Audio leaves this computer only when AI_PROVIDER is a real provider and SARVAM_API_KEY is set.
 """
 import base64
+import json
 import re
 
 import httpx
 
 from . import credit, voices
-from .config import get_settings
+from .config import feature_on, get_settings
 
 BASE = "https://api.sarvam.ai"
 # Languages that can be both understood and spoken aloud.
@@ -50,9 +51,10 @@ def _post(path: str, **kw) -> dict:
             raise SpeechError("The speech service took too long to respond.") from None
         except httpx.HTTPError:
             raise SpeechError("The speech service could not be reached.") from None
-        if r.status_code not in (429, 500, 502, 503):
+        if r.status_code not in (408, 429, 500, 502, 503, 504):
             break
     known = {401: "The speech service rejected the API key.", 403: "The speech service rejected the API key.",
+             408: "The speech service took too long to respond.", 504: "The speech service took too long to respond.",
              429: "The speech service is busy. Try again shortly."}
     if credit.sarvam_refused(r):
         credit.report("sarvam", True)
@@ -66,10 +68,14 @@ def _post(path: str, **kw) -> dict:
         raise SpeechError("The speech service sent an unreadable answer.") from None
 
 
+KEYTERMS = json.dumps(["Drishti"])  # helps the service to hear the assistant's name
+
+
 def transcribe(wav: bytes, language: str = "unknown") -> tuple[str, str]:
     """Up to 30 seconds of speech in any supported language, returned as (English text, detected language)."""
-    data = _post("/speech-to-text", files={"file": ("speech.wav", wav, "audio/wav")},
-                 data={"model": get_settings().sarvam_speech_model, "mode": "translate", "language_code": language})
+    model = get_settings().sarvam_speech_model
+    form = {"model": model, "mode": "translate", "language_code": language} | ({"keyterms": KEYTERMS} if model == "saaras:v4" and feature_on("drishti") else {})
+    data = _post("/speech-to-text", files={"file": ("speech.wav", wav, "audio/wav")}, data=form)
     if not isinstance(data.get("transcript"), str):
         raise SpeechError("The speech service sent an unreadable answer.")
     return data["transcript"].strip(), data.get("language_code") or language

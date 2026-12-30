@@ -15,7 +15,11 @@ export function useStartConsultation() {
   const [busy, setBusy] = useState("");
   async function start(patient_id: string) {
     setBusy(patient_id);
-    try { router.push(`/encounters/${(await api<{ id: string }>("/encounters", { body: { patient_id } })).id}`); } catch (e) { toast(errorText(e), true); setBusy(""); }
+    try {
+      const { id } = await api<{ id: string }>("/encounters", { body: { patient_id } });
+      sessionStorage.setItem("gpai:begin", id); // the consultation then offers to turn on the microphone and Drishti
+      router.push(`/encounters/${id}`);
+    } catch (e) { toast(errorText(e), true); setBusy(""); }
   }
   return { start, busy };
 }

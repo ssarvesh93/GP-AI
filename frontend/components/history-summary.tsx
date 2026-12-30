@@ -2,6 +2,7 @@
 import { Check, FileText, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
+import { onAsk } from "@/lib/connection";
 import { dateTime, day } from "@/lib/format";
 import type { HistorySummary } from "@/lib/types";
 import { Button, Confirmed, Dialog, Notice, Spinner, Suggested } from "./ui";
@@ -41,5 +42,6 @@ export function HistorySummaryCard({ patientId }: { patientId: string }) {
 
 export function HistorySummaryButton({ patientId }: { patientId: string }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => onAsk((what) => { if (what === "summary") setOpen(true); if (what === "close-summary") setOpen(false); }), []);
   return <><Button small kind="quiet" icon={<FileText size={15} aria-hidden />} onClick={() => setOpen(true)}>Patient summary</Button>{open && <Dialog large title="Summary of the whole history" onClose={() => setOpen(false)}><Summary patientId={patientId} /></Dialog>}</>;
 }

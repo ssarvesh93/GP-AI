@@ -183,7 +183,7 @@ th, td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--rule); vertical
 .strip h1 { font-size: 1.25rem; }
 .steps { display: flex; overflow-x: auto; scrollbar-width: none; margin-inline: -8px; }
 .steps::-webkit-scrollbar { display: none; }
-.steps button { display: flex; align-items: center; gap: 7px; border: 0; background: none; padding: 9px 12px; min-height: 44px; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; }
+.steps button { position: relative; display: flex; align-items: center; gap: 7px; border: 0; background: none; padding: 9px 12px; min-height: 44px; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; }
 .steps button[aria-selected="true"] { color: var(--pen-dark); border-color: var(--pen); }
 .steps .n { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--rule-strong); font-size: 0.8rem; }
 .steps button.done .n { background: var(--pen); border-color: var(--pen); color: #fff; }
@@ -284,3 +284,16 @@ img.preview { height: auto; max-height: 70dvh; object-fit: contain; }
   .print-page section { break-inside: avoid; }
   .note-text { color: #000; }
 }
+
+/* Drishti, the voice assistant. It stays above the page, so the page leaves room for it. */
+.drishti { position: fixed; right: 20px; bottom: 16px; z-index: 35; width: 360px; max-height: min(60dvh, 520px); overflow-y: auto; background: var(--paper); border: 1px solid var(--pen); border-radius: var(--radius); box-shadow: 0 6px 24px rgb(22 35 47 / 0.16); padding: 8px 8px 12px 14px; }
+.drishti .reply, .drishti .help, .drishti .problem { padding-right: 6px; }
+.drishti .problem { display: flex; gap: 8px; color: var(--amber); }
+.drishti .problem svg { flex: none; margin-top: 3px; }
+.drishti .tips { border-top: 1px dashed var(--rule-strong); padding: 8px 6px 0 0; color: var(--pencil); }
+.drishti .bad { color: var(--amber); }
+.drishti textarea.input { min-height: 70px; max-height: 24vh; }
+.main:has(.drishti) { padding-bottom: 220px; }
+.main:has(.drishti) .consult > aside { max-height: calc(100dvh - 320px); }
+@media (max-width: 860px) { .drishti { left: 10px; right: 10px; width: auto; bottom: calc(70px + env(safe-area-inset-bottom)); max-height: 46dvh; } }
+@media print { .drishti { display: none; } }

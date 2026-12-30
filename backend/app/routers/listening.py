@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
-from .. import speech
+from .. import assistant, speech
 from ..ai.builtin import statements
 from ..ai.deidentify import scrub
 from ..ai.gateway import run_task
@@ -77,22 +77,26 @@ def _new_values(db: Session, rec: Recording, seq: int) -> dict:
     return spoken.new_readings(parts.get(seq - 1, "") if seq <= MAX_PARTS else "", parts.get(seq, ""))
 
 
-def _transcribe(db: Session, part: RecordingPart, data: bytes, language: str) -> None:
+def _transcribe(db: Session, part: RecordingPart, data: bytes, language: str, heed=None) -> list[dict]:
     """The audio is already saved, so a failure here loses nothing and can be tried again."""
-    new = {"status": "waiting", "error": speech.unavailable()}
+    new, commands = {"status": "waiting", "error": speech.unavailable()}, []
     if not new["error"]:
         db.commit()  # release locks while waiting for the provider
         try:
             text, found = speech.transcribe(data, language)
-            new = {"status": "done" if text else "silent", "text": text or None, "language": found[:10], "error": ""}
+            if heed and text:
+                text, commands = heed(text)
+            new = {"status": "done" if text else "silent", "text": text or None, "language": found[:10], "error": "",
+                   "command": "\n".join(c["said"] for c in commands if c["said"] and c["name"] not in (*assistant.KEPT, "unknown", "wake"))[:2000] or None}
         except speech.SpeechError as e:
             new = {"status": "failed", "error": str(e)[:300]}
     # An update by id: if the recording was deleted meanwhile, nothing is written back.
     db.execute(update(RecordingPart).where(RecordingPart.id == part.id).values(**new).execution_options(synchronize_session=False))
+    return commands
 
 
 @router.post("/recordings/{recording_id}/parts")
-def add_part(recording_id: str, seq: int = Query(ge=1, le=MAX_PARTS), file: UploadFile = File(), cur: Current = Depends(doctor),
+def add_part(recording_id: str, seq: int = Query(ge=1, le=MAX_PARTS), drishti: bool = False, awake: bool = False, file: UploadFile = File(), cur: Current = Depends(doctor),
              db: Session = Depends(get_db)):
     rec, enc = _recording(db, recording_id)
     data = file.file.read(2_000_000)
@@ -112,12 +116,19 @@ def add_part(recording_id: str, seq: int = Query(ge=1, le=MAX_PARTS), file: Uplo
                          storage_key=conversation.store_audio(cur.clinic.id, data))
     db.add(part)
     db.commit()
+    commands = []
     if not silent:
-        _transcribe(db, part, data, rec.language)
+        commands = _transcribe(db, part, data, rec.language, (lambda text: _heed(db, enc, cur, text, awake)) if drishti else None)
         db.commit()
         _listen_for_values(db, enc, cur, _new_values(db, rec, seq))
     db.expire_all()
-    return _done(db, enc)
+    return _done(db, enc) | {"drishti": commands}
+
+
+def _heed(db: Session, enc: Encounter, cur: Current, text: str, awake: bool) -> tuple[str, list[dict]]:
+    from .drishti import heed, out
+    rest, commands = heed(db, enc, cur, text, awake)
+    return rest, out(commands)
 
 
 @router.post("/recordings/{recording_id}/lines")
@@ -154,6 +165,12 @@ def stop(recording_id: str, cur: Current = Depends(doctor), db: Session = Depend
     return _done(db, enc)
 
 
+def _late(text: str) -> tuple[str, list[dict]]:
+    """A command that is understood only now is not carried out any more, but it does not belong in the conversation either."""
+    rest, commands = assistant.take(text, sure=False) if feature_on("drishti") else (text, [])
+    return rest, [{"name": c.name, "said": c.said} for c in commands]
+
+
 @router.post("/recordings/{recording_id}/transcribe")
 def transcribe_again(recording_id: str, cur: Current = Depends(doctor), db: Session = Depends(get_db)):
     """Turns up to five saved pieces that have no text yet into text. The screen calls this until none are left."""
@@ -163,7 +180,7 @@ def transcribe_again(recording_id: str, cur: Current = Depends(doctor), db: Sess
         raise HTTPException(409, reason)
     for p in [p for p in parts_of(db, [rec]) if p.storage_key and p.status in ("waiting", "failed")][:5]:
         seq = p.seq
-        _transcribe(db, p, conversation.load_audio(cur.clinic.id, p), rec.language)
+        _transcribe(db, p, conversation.load_audio(cur.clinic.id, p), rec.language, _late)
         db.commit()
         _listen_for_values(db, enc, cur, _new_values(db, rec, seq))
     db.expire_all()

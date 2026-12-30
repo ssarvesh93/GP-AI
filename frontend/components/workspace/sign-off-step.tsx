@@ -47,6 +47,7 @@ function Reminders({ ws, w }: { ws: Workspace; w: StepProps["w"] }) {
         {allowed.length === 0 ? <Notice>This patient has not agreed to reminders on any channel. You can change this on their profile.</Notice>
           : <div className="row">{allowed.map((c) => <Button key={c} busy={busy === c} icon={<Send size={16} aria-hidden />} onClick={() => go(c, () => w.act("/reminders", { body: { channel: c } }), "Reminder scheduled.")}>Schedule by {CHANNELS[c]}{ws.patient.preferred_channel === c && " (preferred)"}</Button>)}</div>}
       </>}
+      {e.follow_up_date && ws.reminder_options.filter((o) => allowed.includes(o.channel) && o.problem).map((o) => <p key={o.channel} className="small muted">{CHANNELS[o.channel]}: {o.problem}</p>)}
       {ws.messages.length > 0 && <ul className="lines">{ws.messages.map((m) => <li key={m.id} className="row between top">
         <div><strong>{CHANNELS[m.channel]}</strong>, {dateTime(m.sent_at ?? m.send_at)}<p className="small muted">{m.body}</p>{m.error && <p className="small">{m.error}</p>}</div>
         <div className="row"><span className={`tag ${m.status === "sent" ? "green" : m.status === "failed" ? "red" : ""}`}>{label[m.status] ?? words(m.status)}</span>

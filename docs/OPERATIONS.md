@@ -41,7 +41,7 @@ What happens to the doctors' work:
 If a new version misbehaves:
 
 - `py start.py --undo-update` goes back to the version that ran before. Records are copied first and kept. Only information that the older version has no place for is removed, and it stays in the copy.
-- To switch off one feature without changing the version, put it in `backend/.env` and restart. For example `FEATURES_OFF=mismatch_check`. The names are `listening`, `spoken_values`, `report_reading`, `mismatch_check`, `area_monitor`, `continuous_questions` and `spoken_medicines`. Several are separated by commas. Records, notes and safety rules cannot be switched off.
+- To switch off one feature without changing the version, put it in `backend/.env` and restart. For example `FEATURES_OFF=mismatch_check`. The names are `listening`, `spoken_values`, `report_reading`, `mismatch_check`, `area_monitor`, `continuous_questions`, `spoken_medicines` and `drishti`. Several are separated by commas. Records, notes and safety rules cannot be switched off.
 
 For whoever writes a patch: raise `backend/app/version.py`, describe it in `CHANGELOG.md`, and run the tests. A database change goes into a new file in `backend/migrations/versions/`. It may add tables and columns but not remove or rebuild any, and a test checks this. That keeps updates quick and makes them possible to undo.
 

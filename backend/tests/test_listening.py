@@ -71,7 +71,7 @@ def test_recording_is_saved_encrypted_and_can_be_played_back(doc, visit, heard, 
     assert rec["status"] == "stopped" and rec["seconds"] == 4 and [p["status"] for p in rec["parts"]] == ["done", "done", "silent"]
     assert rec["parts"][0]["text"] == "Fever for three days" and rec["parts"][0]["language"] == "hi-IN"
     path, sent = heard.sent[0]
-    assert path == "/speech-to-text" and sent["data"] == {"model": "saaras:v4", "mode": "translate", "language_code": "unknown"} and len(heard.sent) == 2
+    assert path == "/speech-to-text" and sent["data"] == {"model": "saaras:v4", "mode": "translate", "language_code": "unknown", "keyterms": '["Drishti"]'} and len(heard.sent) == 2
     assert not any(b"RIFF" in f.read_bytes()[:8] for f in files())
     got = doc("GET", f"/recordings/{r}/audio").content
     with wave.open(io.BytesIO(got)) as w:

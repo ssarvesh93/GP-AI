@@ -4,24 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import type { Workspace } from "@/lib/types";
 import type { ListeningApi } from "@/lib/use-listening";
+import { deviceVoice } from "@/lib/voice";
 import { useMe } from "../session";
 import { Button, Notice, Spinner } from "../ui";
 import type { StepProps } from "./shared";
 
 const REPLY: Record<string, string> = { negative: "No", unknown: "Does not know", declined: "Prefers not to answer" };
 type Spoken = { text: string; audio: string };
-
-/** Without a speech service, use an English voice installed on this device. Voices that need the internet are left out, so nothing is sent. */
-function deviceVoice(text: string): boolean {
-  const english = window.speechSynthesis?.getVoices().filter((v) => v.localService && v.lang.startsWith("en")) ?? [];
-  const voice = english.find((v) => v.lang.replace("_", "-") === "en-IN") ?? english[0];
-  if (!voice) return false;
-  const u = new SpeechSynthesisUtterance(text);
-  u.voice = voice; u.rate = 0.9;
-  window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(u);
-  return true;
-}
 
 /** Full-screen view for the patient. GP-AI asks only the questions or topics the doctor allowed, and shows no clinical information. */
 export function PatientQuestions({ ws, w, listen }: { ws: Workspace; w: StepProps["w"]; listen: ListeningApi }) {
@@ -54,6 +43,7 @@ export function PatientQuestions({ ws, w, listen }: { ws: Workspace; w: StepProp
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const auto = useMemo(() => spoken.current || known, [q?.id, !listen.data]);
   const language = picked || auto;
+  const { hush } = listen;
   const id = q?.id, question = q?.text, enc = ws.encounter.id, on = !!speech;
 
   const quiet = useCallback(() => { player.current?.pause(); window.speechSynthesis?.cancel(); }, []);
@@ -69,7 +59,7 @@ export function PatientQuestions({ ws, w, listen }: { ws: Workspace; w: StepProp
   const say = useCallback(async (still: () => boolean = () => true) => {
     if (!id || !question) return;
     quiet(); setError("");
-    if (!on) { deviceVoice(question); return; }
+    if (!on) { hush(true); if (!deviceVoice(question, () => hush(false))) hush(false); return; }
     setBusy("say");
     try {
       const s = await fetchSpeech(id);
@@ -77,10 +67,12 @@ export function PatientQuestions({ ws, w, listen }: { ws: Workspace; w: StepProp
       setSaid(s);
       player.current ??= new Audio();
       player.current.src = `data:audio/wav;base64,${s.audio}`;
+      player.current.onplay = () => hush(true); // GP-AI's own voice stays out of the recording
+      player.current.onpause = player.current.onended = () => hush(false);
       await player.current.play().catch(() => {}); // some phones wait for a tap, and the Listen button gives one
     } catch (e) { if (still()) setError(`The question could not be spoken. ${errorText(e)} Please read it instead.`); }
     if (still()) setBusy("");
-  }, [fetchSpeech, id, on, question, quiet]);
+  }, [fetchSpeech, hush, id, on, question, quiet]);
 
   useEffect(() => { setText(""); inEnglish.current = ""; setFrom(null); setSaid(null); heading.current?.focus(); }, [id]);
   useEffect(() => { let here = true; say(() => here); return () => { here = false; quiet(); }; }, [say, quiet]);

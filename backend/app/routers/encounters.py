@@ -12,10 +12,10 @@ from ..clinical.conversation import current_summary
 from ..config import feature_on
 from .. import speech
 from ..db import utcnow
-from ..messaging import TEMPLATE, TEMPLATE_VERSION, clinic_today, deliver, reminder_text
-from ..models import (AIInteraction, ClinicalNote, Condition, Document, Encounter, EncounterVersion, HistoryQuestion, LabResult,
+from ..messaging import TEMPLATE, TEMPLATE_VERSION, channel_problem, clinic_today, deliver, reminder_text, test_email
+from ..models import (AIInteraction, PrivacyRecord, ClinicalNote, Condition, Document, Encounter, EncounterVersion, HistoryQuestion, LabResult,
                       MedicationCheck, MedicationOrder, Message, Observation, Patient, SafetyAlert, Suggestion)
-from ..schemas import (VITALS, Acknowledge, CheckReview, EncounterCreate, EncounterPatch, NoteEdit, OrderIn, QuestionIn,
+from ..schemas import (VITALS, ReminderPlan, Acknowledge, CheckReview, EncounterCreate, EncounterPatch, NoteEdit, OrderIn, QuestionIn,
                        QuestionMode, QuestionPatch, Reason, ReminderIn, SuggestionAction, VitalsIn)
 from ..security import Current, active_doctor, doctor, get_db, get_or_404
 from ..services import (blockers, current_vitals, dump, heard_waiting, latest_notes, medication_context, mismatches, names, note_blockers, open_encounter,
@@ -481,6 +481,14 @@ def finalize(encounter_id: str, cur: Current = Depends(doctor), db: Session = De
                             author_id=cur.user.id))
     areas.store_case(db, enc, cur.clinic)
     record(db, "encounter.finalize", user=cur.user, entity="encounter", entity_id=enc.id, detail={"version": number})
+    if enc.reminder_channel:
+        text = reminder_text(cur.clinic, enc.follow_up_date) if enc.follow_up_date else ""
+        again = rows(db, Message, Message.encounter_id == enc.id, Message.channel == enc.reminder_channel, Message.status.in_(("scheduled", "sent", "simulated")))
+        try:
+            if not any(m.body == text for m in again):
+                _schedule(db, cur, enc, enc.reminder_channel)  # sent by the reminder service, so a slow mail server holds nobody up
+        except HTTPException:
+            pass  # finalizing never fails for a reminder. The screen sees that none was made, and says so.
     return _done(db, enc)
 
 
@@ -513,27 +521,60 @@ def versions(encounter_id: str, cur: Current = Depends(doctor), db: Session = De
 @router.post("/encounters/{encounter_id}/reminders")
 def schedule_reminder(encounter_id: str, body: ReminderIn, cur: Current = Depends(doctor), db: Session = Depends(get_db)):
     enc = get_or_404(db, Encounter, encounter_id, "Consultation")
+    m = _schedule(db, cur, enc, body.channel, body.send_at)
+    db.commit()
+    if m.send_at <= utcnow():
+        deliver(db, m)
+    return _done(db, enc)
+
+
+@router.put("/encounters/{encounter_id}/reminder-plan")
+def plan_reminder(encounter_id: str, body: ReminderPlan, cur: Current = Depends(doctor), db: Session = Depends(get_db)):
+    """Keeps the doctor's wish for a reminder until the consultation is finalized. Uses the contact details saved for this patient."""
+    enc = open_encounter(db, encounter_id, "draft", "under_review")
+    if body.channel:
+        patient = get_or_404(db, Patient, enc.patient_id)
+        if not enc.follow_up_date:
+            raise HTTPException(422, "Set a follow-up date first.")
+        if problem := channel_problem(body.channel) or (test_email() if body.channel == "email" else ""):
+            raise HTTPException(409, problem)
+        if body.email and body.channel == "email" and not patient.email:
+            patient.email = body.email
+            record(db, "patient.correct", user=cur.user, entity="patient", entity_id=patient.id, detail={"fields": ["email"]})
+        if body.agreed and not (patient.contact_permissions or {}).get(body.channel):
+            patient.contact_permissions = (patient.contact_permissions or {}) | {body.channel: True}
+            db.add(PrivacyRecord(patient_id=patient.id, kind="communication_permission", detail=body.channel, status="granted",
+                                 notice_version=cur.clinic.privacy_notice_version, recorded_by=cur.user.id))
+        _recipient(patient, body.channel)
+    enc.reminder_channel = body.channel
+    record(db, "message.plan", user=cur.user, entity="encounter", entity_id=enc.id, detail={"channel": body.channel or "none"})
+    return _done(db, enc)
+
+
+def _recipient(patient: Patient, channel: str) -> str:
+    if not (patient.contact_permissions or {}).get(channel):
+        raise HTTPException(409, f"The patient has not agreed to be contacted by {channel}. Update their profile first.")
+    to = patient.email if channel == "email" else patient.phone
+    if not to:
+        raise HTTPException(422, f"No {'email address' if channel == 'email' else 'phone number'} is recorded for this patient.")
+    return to
+
+
+def _schedule(db: Session, cur: Current, enc: Encounter, channel: str, send_at: datetime | None = None) -> Message:
     if enc.status != "finalized":
         raise HTTPException(409, "Finalize the consultation before sending a reminder.")
     if not enc.follow_up_date or enc.follow_up_date < clinic_today(cur.clinic):
         raise HTTPException(422, "This consultation has no upcoming follow-up date.")
     patient = get_or_404(db, Patient, enc.patient_id)
-    if not (patient.contact_permissions or {}).get(body.channel):
-        raise HTTPException(409, f"The patient has not agreed to be contacted by {body.channel}. Update their profile first.")
-    recipient = patient.email if body.channel == "email" else patient.phone
-    if not recipient:
-        raise HTTPException(422, f"No {'email address' if body.channel == 'email' else 'phone number'} is recorded for this patient.")
+    recipient = _recipient(patient, channel)
     day_before = datetime.combine(enc.follow_up_date - timedelta(days=1), time(10), ZoneInfo(cur.clinic.timezone))
-    m = Message(patient_id=patient.id, encounter_id=enc.id, channel=body.channel, recipient=recipient, template=TEMPLATE,
+    m = Message(patient_id=patient.id, encounter_id=enc.id, channel=channel, recipient=recipient, template=TEMPLATE,
                 template_version=TEMPLATE_VERSION, body=reminder_text(cur.clinic, enc.follow_up_date),
-                send_at=max(body.send_at or day_before, utcnow()), created_by=cur.user.id)
+                send_at=max(send_at or day_before, utcnow()), created_by=cur.user.id)
     db.add(m)
     db.flush()
     record(db, "message.schedule", user=cur.user, entity="message", entity_id=m.id, detail={"channel": m.channel})
-    db.commit()
-    if m.send_at <= utcnow():
-        deliver(db, m)
-    return _done(db, enc)
+    return m
 
 
 @router.post("/encounters/{encounter_id}/reminders/{message_id}/{action}")

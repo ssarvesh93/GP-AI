@@ -2,6 +2,7 @@
 import logging
 import smtplib
 import threading
+import time as clock
 from datetime import timedelta
 from email.message import EmailMessage
 
@@ -17,6 +18,9 @@ from .models import Clinic, Message, Patient
 log = logging.getLogger("gpai.messaging")
 TEMPLATE, TEMPLATE_VERSION = "follow_up_reminder", "1"
 MAX_ATTEMPTS = 3
+
+
+WRONG_LOGIN = "The mail server did not accept the clinic's email login. Ask the person who runs GP-AI to check SMTP_USERNAME and SMTP_PASSWORD."
 
 
 class DeliveryError(Exception):
@@ -42,6 +46,10 @@ def _send_email(to: str, subject: str, body: str) -> None:
             if cfg.smtp_username:
                 s.login(cfg.smtp_username, cfg.smtp_password)
             s.send_message(msg)
+    except smtplib.SMTPAuthenticationError:
+        raise DeliveryError(WRONG_LOGIN) from None
+    except smtplib.SMTPRecipientsRefused:
+        raise DeliveryError("The mail server did not accept the patient's email address. Check it with the patient.") from None
     except (OSError, smtplib.SMTPException) as e:
         raise DeliveryError(f"Email could not be sent ({type(e).__name__}).") from None
 
@@ -54,6 +62,56 @@ def _not_connected(channel):
 
 # SMS and WhatsApp need a provider and approved templates first (SRS TBD-11).
 CHANNELS = {"email": _send_email, "sms": _not_connected("SMS"), "whatsapp": _not_connected("WhatsApp")}
+
+
+def channel_problem(channel: str) -> str:
+    """Why nothing would really arrive on this channel now, and what helps. Empty when it is ready."""
+    cfg = get_settings()
+    if channel != "email":
+        return f"{'WhatsApp' if channel == 'whatsapp' else 'SMS'} is not connected to GP-AI yet. Use email, or call the patient."
+    if cfg.messaging_mode != "live":
+        return "Email is not switched on, so nothing is really sent. Ask the person who runs GP-AI to fill in the email settings and set MESSAGING_MODE=live."
+    if not cfg.smtp_host or not cfg.smtp_from:
+        return "The email settings are not complete. Ask the person who runs GP-AI to fill in the SMTP values in backend/.env."
+    return ""
+
+
+_works: dict[tuple, float] = {}
+
+
+def test_email() -> str:
+    """Signs in to the mail server without sending anything, so that the doctor hears of a problem now and not after the patient has left."""
+    cfg = get_settings()
+    key = (cfg.smtp_host, cfg.smtp_port, cfg.smtp_username, cfg.smtp_password)
+    if clock.monotonic() - _works.get(key, -1e9) < 600:
+        return ""
+    try:
+        with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=10) as s:
+            s.starttls()
+            if cfg.smtp_username:
+                s.login(cfg.smtp_username, cfg.smtp_password)
+    except smtplib.SMTPAuthenticationError:
+        return WRONG_LOGIN
+    except (OSError, smtplib.SMTPException):
+        return "The mail server does not answer. Check the internet connection of the computer that runs GP-AI, and SMTP_HOST and SMTP_PORT in backend/.env."
+    _works[key] = clock.monotonic()
+    return ""
+
+
+def hidden(contact: str | None) -> str:
+    """Enough of an address or a number to recognise it, on a screen that the patient may see."""
+    if not contact:
+        return ""
+    if "@" in contact:
+        name, _, place = contact.partition("@")
+        return f"{name[:2]}•••@{place}"
+    return f"•••{contact[-3:]}"
+
+
+def reminder_options(patient: Patient) -> list[dict]:
+    """The patient's saved contact details and permissions, with what each channel still needs. Nothing here goes to an AI."""
+    return [{"channel": c, "to": hidden(patient.email if c == "email" else patient.phone), "allowed": bool((patient.contact_permissions or {}).get(c)),
+             "preferred": patient.preferred_channel == c, "problem": channel_problem(c)} for c in ("email", "whatsapp", "sms")]
 
 
 def send_account_link(to: str, subject: str, link: str) -> None:

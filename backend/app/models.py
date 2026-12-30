@@ -196,6 +196,8 @@ class Encounter(IdMixin, ClinicOwned, Base):
     interview: Mapped[dict[str, Any] | None] = mapped_column(JSONText)
     # Medicines the doctor said, waiting to be saved. See clinical/dictation.py.
     heard_medicines: Mapped[dict[str, Any] | None] = mapped_column(JSONText)
+    # A reminder the doctor asked for during the consultation. It is scheduled when the consultation is finalized.
+    reminder_channel: Mapped[str | None] = mapped_column(String(12))
     amendment_reason: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
@@ -351,6 +353,7 @@ class RecordingPart(IdMixin, ClinicOwned, Base):
     checksum: Mapped[str] = mapped_column(String(64), default="")
     seconds: Mapped[float] = mapped_column(Float, default=0)
     text: Mapped[str | None] = mapped_column(EncryptedText)  # in English
+    command: Mapped[str | None] = mapped_column(EncryptedText)  # words meant for Drishti, left out of the text
     language: Mapped[str] = mapped_column(String(10), default="")
     status: Mapped[str] = mapped_column(String(12), default="waiting")  # waiting | done | silent | failed
     error: Mapped[str] = mapped_column(String(300), default="")

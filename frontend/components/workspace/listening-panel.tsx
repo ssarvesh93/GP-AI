@@ -3,6 +3,7 @@ import { Check, Ear, Lightbulb, MessageCircleQuestion, Mic, Pencil, Plus, Refres
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { serverFetch } from "@/lib/gate";
+import { onAsk } from "@/lib/connection";
 import { dateTime, time } from "@/lib/format";
 import { micProblem } from "@/lib/recorder";
 import type { ConversationSummary, Recording, Workspace } from "@/lib/types";
@@ -27,17 +28,20 @@ function Meter({ level }: { level: number }) {
 }
 
 function StartDialog({ listen, onClose }: { listen: ListeningApi; onClose: () => void }) {
-  const { creditOut } = useMe();
+  const { me, creditOut } = useMe();
   const [agreed, setAgreed] = useState(false);
   const d = listen.data!;
   const problem = micProblem();
-  return <Dialog title="Turn on the microphone" onClose={onClose}>
+  const off = d.speech_off || creditOut === "all" || creditOut === "speech";
+  const drishti = me.features.drishti && !off;
+  return <Dialog title={drishti ? "Turn on the microphone and Drishti" : "Turn on the microphone"} onClose={onClose}>
     <p>GP-AI will record this consultation, save the recording in the patient’s record, and suggest things to ask while you talk.</p>
-    {d.speech_off || creditOut === "all" || creditOut === "speech" ? <Notice tone="amber">The recording will be saved, but not turned into text yet. {d.speech_off || "The AI credit is used up. The recording can be turned into text after credit is added."}</Notice> : <p className="small">The sound is sent to Sarvam AI, which turns it into English text. It can include names that are spoken aloud.</p>}
-    {problem ? <Notice tone="amber" role="alert">{problem}</Notice> : <form className="stack" onSubmit={(e) => { e.preventDefault(); listen.start("unknown"); onClose(); }}>
+    {off ? <Notice tone="amber">The recording will be saved, but not turned into text yet. {d.speech_off || "The AI credit is used up. The recording can be turned into text after credit is added."}</Notice> : <p className="small">The sound is sent to Sarvam AI, which turns it into English text. It can include names that are spoken aloud.</p>}
+    {problem ? <Notice tone="amber" role="alert">{problem}</Notice> : <form className="stack" onSubmit={(e) => { e.preventDefault(); listen.start("unknown", drishti); onClose(); }}>
       <p className="small">GP-AI finds out by itself which language is spoken, and speaks to the patient in that language.</p>
+      {drishti && <p className="small"><strong>Drishti</strong> is your voice assistant. Say “Drishti” first, for example “Drishti, open medicines” or “Drishti, help”. Commands are kept apart from the conversation, and Drishti asks you before anything is saved.</p>}
       <Checkbox checked={agreed} onChange={setAgreed}>I told the patient that this will be recorded and used by software, and the patient agreed.</Checkbox>
-      <div className="row"><Button type="submit" kind="primary" icon={<Mic size={17} aria-hidden />} disabled={!agreed}>Start listening</Button><Button kind="quiet" onClick={onClose}>Cancel</Button></div>
+      <div className="row"><Button type="submit" kind="primary" icon={<Mic size={17} aria-hidden />} disabled={!agreed}>{drishti ? "Record, with Drishti" : "Start listening"}</Button>{drishti && !listen.awake && <Button disabled={!agreed} onClick={() => { listen.startDrishti(); onClose(); }}>Only Drishti, do not record</Button>}<Button kind="quiet" onClick={onClose}>Cancel</Button></div>
     </form>}
   </Dialog>;
 }
@@ -88,7 +92,7 @@ function RecordingItem({ rec, listen, locked, live }: { rec: Recording; listen: 
     <div className="row between"><strong>{dateTime(rec.created_at)}, length {clock(rec.seconds)}</strong>{!live && <div className="row">{rec.has_audio && <Audio rec={rec} />}<Button small kind="quiet" icon={<Trash2 size={15} aria-hidden />} onClick={() => setDeleting(true)}>Delete</Button></div>}</div>
     {!live && rec.status === "recording" && <Notice tone="amber"><p>This recording was not stopped properly, or another window is still recording. Everything up to then is saved.</p><Button small busy={busy === "stop"} onClick={() => go("stop", () => listen.call(`/recordings/${rec.id}/stop`, { method: "POST" }))}>Close this recording</Button></Notice>}
     {left.length > 0 && !live && !locked && !listen.data!.speech_off && <Notice tone="amber"><p>{left.length === 1 ? "One part has" : `${left.length} parts have`} not been turned into text. {problem}</p><Button small busy={busy === "text"} onClick={() => go("text", () => listen.transcribe(rec.id), "The recording is now text.")}>Turn it into text</Button></Notice>}
-    {rec.parts.some((p) => p.text) ? <div className="transcript" tabIndex={0} role="region" aria-label="What was said">{rec.parts.filter((p) => p.text).map((p) => <p key={p.id}><span className="muted small num">{time(p.at)}</span> {p.text}{p.typed && <span className="muted small"> (typed)</span>}</p>)}</div>
+    {rec.parts.some((p) => p.text || p.command) ? <div className="transcript" tabIndex={0} role="region" aria-label="What was said">{rec.parts.filter((p) => p.text || p.command).map((p) => <p key={p.id}><span className="muted small num">{time(p.at)}</span> {p.text}{p.typed && <span className="muted small"> (typed)</span>}{p.command && <span className="muted small"> [To Drishti: {p.command}]</span>}</p>)}</div>
       : <p className="empty">{live ? "Words appear here a few seconds after they are spoken." : "No text for this recording."}</p>}
     {!locked && <form className="row" onSubmit={(e) => { e.preventDefault(); if (line.trim()) go("line", () => listen.call(`/recordings/${rec.id}/lines`, { body: { text: line } })).then((ok) => { if (ok) setLine(""); }); }}>
       <input className="input grow" style={{ minWidth: 200 }} aria-label="Type something the microphone missed" placeholder="Type something the microphone missed" maxLength={2000} value={line} onChange={(e) => setLine(e.target.value)} /><Button type="submit" busy={busy === "line"} icon={<Plus size={16} aria-hidden />}>Add</Button></form>}
@@ -135,6 +139,13 @@ export function ListeningPanel(props: Props) {
   const { busy, go } = useAction();
   const [asking, setAsking] = useState(false);
   const [show, setShow] = useState(false);
+  const ready = !!data && !locked, { me } = useMe();
+  useEffect(() => onAsk((what) => { if (what === "show-suggestions") setShow(true); if (what === "hide-suggestions") setShow(false); if (what === "microphone") setAsking(true); }), []);
+  useEffect(() => {
+    if (!ready || sessionStorage.getItem("gpai:begin") !== props.ws.encounter.id) return;
+    sessionStorage.removeItem("gpai:begin");
+    if (me.features.drishti && !me.speech_off) setAsking(true); // Start consultation was just chosen
+  }, [ready, me, props.ws.encounter.id]);
   if (!data) return listen.error ? <Notice tone="amber">{listen.error}</Notice> : null;
   const kept = data.recordings.filter((r) => r.status !== "deleted");
   if (locked && !data.recordings.length) return null;

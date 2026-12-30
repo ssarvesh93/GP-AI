@@ -255,6 +255,14 @@ class OrderIn(Body):
     instructions: Annotated[str, StringConstraints(max_length=300)] = ""
 
 
+class DrishtiStart(Body):
+    consent: Literal[True]  # the doctor confirms that the patient agreed
+
+
+class DrishtiSay(Body):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
 class HeardMedicine(Body):
     id: Annotated[str, StringConstraints(max_length=36)]
     rev: int
@@ -280,6 +288,13 @@ class NoteEdit(Body):
 class ReminderIn(Body):
     channel: Channel
     send_at: AwareDatetime | None = None
+
+
+class ReminderPlan(Body):
+    """`agreed`: the doctor confirms that the patient agrees to this channel. `email` is kept only if the patient has none yet."""
+    channel: Channel | None
+    agreed: bool = False
+    email: Email | Literal[""] = ""
 
 
 class InviteUser(Body):

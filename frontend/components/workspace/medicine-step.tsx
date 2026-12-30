@@ -39,9 +39,11 @@ function OrderForm({ order, w, onDone, save, label }: OrderFormProps) {
   );
 }
 
-const SAID: Record<keyof OrderFields, string> = { drug: "the name", strength: "strength", dose: "dose", route: "route", frequency: "how often", duration: "for how long", instructions: "instructions" };
-const fieldsOf = (m: OrderFields): OrderFields => ({ drug: m.drug, strength: m.strength, dose: m.dose, route: m.route, frequency: m.frequency, duration: m.duration, instructions: m.instructions });
-const details = (o: OrderFields) => [o.dose, o.route, o.frequency, o.duration && `for ${o.duration}`].filter(Boolean).join(", ") + (o.instructions && `. ${o.instructions}`);
+export const SAID: Record<keyof OrderFields, string> = { drug: "the name", strength: "strength", dose: "dose", route: "route", frequency: "how often", duration: "for how long", instructions: "instructions" };
+export const fieldsOf = (m: OrderFields): OrderFields => ({ drug: m.drug, strength: m.strength, dose: m.dose, route: m.route, frequency: m.frequency, duration: m.duration, instructions: m.instructions });
+export const details = (o: OrderFields) => [o.dose, o.route, o.frequency, o.duration && `for ${o.duration}`].filter(Boolean).join(", ") + (o.instructions && `. ${o.instructions}`);
+
+export const missing = (m: HeardMedicine) => (["strength", "dose", "route", "frequency", "duration"] as const).filter((k) => !m[k]);
 
 /** Medicines the doctor said. They fill in the prescription, and count only after the doctor adds them. */
 export function HeardMedicines({ w, ws, locked, onOpen }: { w: StepProps["w"]; ws: Workspace; locked: boolean; onOpen?: () => void }) {
@@ -51,7 +53,6 @@ export function HeardMedicines({ w, ws, locked, onOpen }: { w: StepProps["w"]; w
   if (!n || locked) return null;
   const add = (items: { m: HeardMedicine; order: OrderFields }[]) => w.act("/heard-medicines/save", { body: { items: items.map(({ m, order }) => ({ id: m.id, rev: m.rev, order })) } })
     .catch(async (e) => { await w.refresh(); throw e; }); // it may have changed while the doctor was looking
-  const missing = (m: HeardMedicine) => (["strength", "dose", "route", "frequency", "duration"] as const).filter((k) => !m[k]);
   return <section className="pencil-box stack" aria-label="Medicines heard, not in the prescription yet" aria-live="polite">
     <div className="row between"><div><h3>{n === 1 ? "1 medicine was" : `${n} medicines were`} heard and not added yet</h3><p className="small">Check the name and every amount. Speech can be misheard.</p></div>
       <div className="row">{onOpen ? <Button kind="primary" onClick={onOpen}>Check {n === 1 ? "it" : "them"}</Button>

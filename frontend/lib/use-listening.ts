@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, errorText } from "./api";
+import { api, ApiError, credit, errorText } from "./api";
 import { Recorder } from "./recorder";
 import type { Listening } from "./types";
 import type { WorkspaceApi } from "./use-workspace";
@@ -8,7 +8,9 @@ import type { WorkspaceApi } from "./use-workspace";
 /** Sent while someone is speaking, so that the screen does not lock in the middle of a consultation. */
 export const STILL_HERE = "gpai:still-here";
 const MEDICINES_EVERY = 12_000, SUGGEST_EVERY = 20_000, AFTER_FAILURE = 60_000;
-type Piece = { rid: string; seq: number; file: File };
+type Piece = { rid: string; seq: number; file: File; at: number };
+export interface Command { name: string; arg: string; text: string; said: string }
+const TOO_LATE = 30_000; // a command that arrives later than this is not carried out
 type Mic = "off" | "starting" | "on" | "saving";
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -33,6 +35,23 @@ export function useListening(id: string, w: WorkspaceApi) {
   const medicines = useRef({ at: 0, heard: -1, busy: false });
   const latest = useRef<Listening | null>(null);
   const recorder = useRef<Recorder | null>(null);
+  // Drishti. `heed` is set by the part of the page that carries out commands.
+  const [awake, setAwake] = useState(false);
+  const [lost, setLost] = useState("");
+  const [hearError, setHearError] = useState("");
+  const awakeRef = useRef(false), called = useRef(0);
+  const heed = useRef<(c: Command, late: boolean) => void>(() => {});
+  const wake = useCallback((on: boolean) => { awakeRef.current = on; setAwake(on); setHearError(""); if (recorder.current) recorder.current.brisk = on; }, []);
+  const deliver = useCallback((commands: Command[] | undefined, at: number) => {
+    if (!awakeRef.current) return;
+    for (const c of commands ?? []) {
+      if (c.name === "wake") called.current = Date.now() + 12_000; else called.current = 0;
+      heed.current(c, Date.now() - at > TOO_LATE);
+    }
+  }, []);
+  /** After a question from Drishti, the answer does not need the name. */
+  const attend = useCallback(() => { called.current = Date.now() + 15_000; }, []);
+  const flags = () => (awakeRef.current ? `&drishti=1${Date.now() < called.current ? "&awake=1" : ""}` : "");
   const session = useRef<{ rid: string; seq: number }>({ rid: "", seq: 0 });
   const queue = useRef<Piece[]>([]);
   const sending = useRef<Promise<void> | null>(null);
@@ -50,10 +69,11 @@ export function useListening(id: string, w: WorkspaceApi) {
   const send = useCallback(() => {
     sending.current ??= (async () => {
       while (queue.current.length) {
-        const { rid, seq, file } = queue.current[0];
+        const { rid, seq, file, at } = queue.current[0];
         try {
-          await call(`/recordings/${rid}/parts?seq=${seq}`, { file });
+          const got = await call(`/recordings/${rid}/parts?seq=${seq}${flags()}`, { file }) as Listening & { drishti?: Command[] };
           setError("");
+          deliver(got.drishti, at);
         } catch (e) {
           setError(`Part of the recording is not saved yet. ${errorText(e)}`);
           const again = !(e instanceof ApiError) || e.status === 0 || e.status === 401 || e.status >= 500;
@@ -65,7 +85,16 @@ export function useListening(id: string, w: WorkspaceApi) {
       sending.current = null;
     })();
     return sending.current;
-  }, [call]);
+  }, [call, deliver]);
+
+  /** While nothing is recorded, speech is only searched for commands and then thrown away. */
+  const hear = useCallback(async (file: File) => {
+    const at = Date.now();
+    try {
+      deliver((await api<{ drishti: Command[] }>(`/encounters/${id}/drishti/hear?${flags().slice(1)}`, { file })).drishti, at);
+      setHearError("");
+    } catch (e) { setHearError(errorText(e)); }
+  }, [deliver, id]);
 
   const summarise = useCallback(async () => {
     setSummarising(true);
@@ -74,9 +103,9 @@ export function useListening(id: string, w: WorkspaceApi) {
 
   const stop = useCallback(async () => {
     const { rid } = session.current;
-    if (!recorder.current) return;
-    recorder.current.stop();
-    recorder.current = null;
+    if (!recorder.current || !rid) return;
+    if (awakeRef.current) { recorder.current.cut(); session.current = { rid: "", seq: 0 }; } // Drishti goes on listening for commands
+    else { recorder.current.stop(); recorder.current = null; session.current = { rid: "", seq: 0 }; }
     setMic("saving"); setLevel(0);
     await send();
     for (;;) {
@@ -93,34 +122,70 @@ export function useListening(id: string, w: WorkspaceApi) {
     if (heardCount(latest.current) && old?.status !== "approved" && !old?.edited) await summarise().catch((e) => setError(`The recording is saved, but it could not be summarised. ${errorText(e)}`));
   }, [call, refresh, send, summarise]);
 
-  const start = useCallback(async (language: string) => {
-    setMic("starting"); setError("");
-    let r: Recorder | null = null;
+  const open = useCallback(() => Recorder.open({
+    piece: (file, loud) => {
+      if (loud) window.dispatchEvent(new Event(STILL_HERE));
+      if (session.current.rid) {
+        queue.current.push({ rid: session.current.rid, seq: ++session.current.seq, file, at: Date.now() });
+        setUnsent(queue.current.length);
+        send();
+      } else if (loud && awakeRef.current) hear(file);
+    },
+    level: (l, s) => { if (session.current.rid) { setLevel(l); setSeconds((t) => t + s); } },
+    lost: (why) => {
+      wake(false); setLost(why);
+      if (session.current.rid) stop().then(() => setError(`${why} The recording up to then is saved.`)); else { recorder.current?.stop(); recorder.current = null; }
+    },
+  }), [hear, send, stop, wake]);
+
+  /** Turns on voice commands without recording. */
+  const startDrishti = useCallback(async () => {
+    setError(""); setLost("");
     try {
-      r = await Recorder.open({
-        piece: (file, loud) => {
-          queue.current.push({ rid: session.current.rid, seq: ++session.current.seq, file });
-          setUnsent(queue.current.length);
-          if (loud) window.dispatchEvent(new Event(STILL_HERE));
-          send();
-        },
-        level: (l, s) => { setLevel(l); setSeconds((t) => t + s); },
-        lost: (why) => { stop().then(() => setError(`${why} The recording up to then is saved.`)); },
-      });
+      const r = await open();
+      try { await api(`/encounters/${id}/drishti/start`, { body: { consent: true } }); } catch (e) { r.stop(); throw e; }
+      recorder.current = r;
+      wake(true);
+      r.begin();
+      if (gone.current) { wake(false); r.stop(); recorder.current = null; }
+    } catch (e) { setError(errorText(e)); }
+  }, [id, open, wake]);
+  const sleep = useCallback(() => {
+    wake(false);
+    if (!session.current.rid) { recorder.current?.stop(); recorder.current = null; }
+  }, [wake]);
+  /** Keeps this device's own voice out of the recording. The end is a little later, because a room echoes. */
+  const loudAgain = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hush = useCallback((on: boolean) => {
+    const r = recorder.current;
+    if (!r) return;
+    clearTimeout(loudAgain.current);
+    if (on) r.muted = true;
+    loudAgain.current = setTimeout(() => { r.muted = false; }, on ? 30_000 : 300); // never silent for longer, even if the end is missed
+  }, []);
+
+  const start = useCallback(async (language: string, withDrishti = false) => {
+    setMic("starting"); setError(""); setLost("");
+    const had = recorder.current;
+    let r = had;
+    try {
+      r ??= await open();
+      had?.cut(); // what was said before is not part of the recording
       const made = await call(`/encounters/${id}/recordings`, { body: { consent: true, language } }) as Listening & { recording_id: string };
       session.current = { rid: made.recording_id, seq: 0 };
       suggested.current = { at: Date.now() - SUGGEST_EVERY / 2, heard: heardCount(made), busy: false };
       recorder.current = r;
       setSeconds(0); setSuggestError("");
-      r.begin();
+      if (!had) r.begin();
+      if (withDrishti) wake(true);
       setMic("on");
       if (gone.current) return stop(); // the page was left while the microphone was starting
       refresh().catch(() => {});
     } catch (e) {
-      r?.stop();
+      if (!had) r?.stop();
       setMic("off"); setError(errorText(e));
     }
-  }, [call, id, refresh, send, stop]);
+  }, [call, id, open, refresh, stop, wake]);
 
   const suggest = useCallback(async () => {
     const s = suggested.current;
@@ -171,7 +236,7 @@ export function useListening(id: string, w: WorkspaceApi) {
   useEffect(() => { call(`/encounters/${id}/listening`).catch((e) => setError(errorText(e))); }, [call, id]);
   const stopRef = useRef(stop);
   useEffect(() => { stopRef.current = stop; }, [stop]);
-  useEffect(() => { gone.current = false; return () => { gone.current = true; stopRef.current(); }; }, []); // leaving the page stops the microphone and saves what was said
+  useEffect(() => { gone.current = false; return () => { gone.current = true; awakeRef.current = false; if (session.current.rid) stopRef.current(); else recorder.current?.stop(); }; }, []); // leaving the page stops the microphone and saves what was said
 
   /** Turns saved audio that has no text yet into text, a few pieces at a time. */
   const transcribe = useCallback(async (rid: string) => {
@@ -182,6 +247,14 @@ export function useListening(id: string, w: WorkspaceApi) {
       before = now;
     }
   }, [call]);
+
+  // Speech that could not be turned into text is tried again by itself while the consultation goes on.
+  const stuck = mic === "on" && !!data?.recordings.at(-1)?.parts.some((p) => p.status === "failed");
+  useEffect(() => {
+    if (!stuck) return;
+    const timer = setInterval(() => { const { rid } = session.current; if (rid && !credit.now()) call(`/recordings/${rid}/transcribe`, { method: "POST" }).catch(() => {}); }, 30_000);
+    return () => clearInterval(timer);
+  }, [call, stuck]);
 
   /** For an answer spoken by the patient: everything said between the two calls, as text. */
   const beginAnswer = useCallback(() => { recorder.current?.cut(); return session.current.seq + 1; }, []);
@@ -197,6 +270,6 @@ export function useListening(id: string, w: WorkspaceApi) {
     return { text: parts.map((p) => p.text).filter(Boolean).join(" "), language };
   }, []);
 
-  return { data, mic, level, seconds, unsent, error, thinking, suggestError, summarising, start, stop, suggest, summarise, transcribe, call, beginAnswer, endAnswer, findMedicines, looking, medicineError };
+  return { data, mic, level, seconds, unsent, error, thinking, suggestError, summarising, start, stop, suggest, summarise, transcribe, call, beginAnswer, endAnswer, findMedicines, looking, medicineError, awake, wake, attend, startDrishti, sleep, hush, heed, lost, hearError, stuck };
 }
 export type ListeningApi = ReturnType<typeof useListening>;

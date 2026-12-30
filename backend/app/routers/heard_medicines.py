@@ -38,22 +38,27 @@ def look(encounter_id: str, again: bool = False, cur: Current = Depends(doctor),
         return _done(db, enc)
     if not again and (state["basis"] == sha256(text) or not dictation.worth_asking(text[max(0, state["seen"] - OVERLAP):])):
         return _done(db, enc)
+    fill(db, enc.id, cur, text, kept=True)
+    return _done(db, db.get(Encounter, enc.id))
+
+
+def fill(db: Session, encounter_id: str, cur: Current, text: str, kept: bool = False) -> None:
+    """`kept`: the text is the recorded conversation. Otherwise it was only said to Drishti."""
+    enc = db.get(Encounter, encounter_id)
     result = run_task(db, enc, cur, "medicines", heard=text[-MOST_CHARS:], extra={
-        "already_listed": [i["drug"] for i in state["items"]]})
+        "already_listed": [i["drug"] for i in (enc.heard_medicines or {}).get("items", [])]})
     if result.status != "ok":
         db.commit()
         raise HTTPException(502, result.error)
     found = dictation.checked(result.output["medicines"], text)
     enc = _locked(db, enc.id)
-    now, _ = _heard(db, enc, required=False)
-    if not now.startswith(text[:2000]):  # the recording was deleted meanwhile
-        return _done(db, enc)
-    state = enc.heard_medicines or {"items": []}
+    if kept and not _heard(db, enc, required=False)[0].startswith(text[:2000]):  # the recording was deleted meanwhile
+        return
+    state = enc.heard_medicines or {"seen": 0, "basis": "", "items": []}
     items = dictation.merge(state["items"], found, [dump(o) for o in rows(db, MedicationOrder, MedicationOrder.encounter_id == enc.id)])
-    enc.heard_medicines = {"seen": len(text), "basis": sha256(text), "items": items}
+    enc.heard_medicines = {**state, **({"seen": len(text), "basis": sha256(text)} if kept else {}), "items": items}
     if new := {i["id"] for i in items} - {i["id"] for i in state["items"]}:
         record(db, "prescription.heard", user=cur.user, entity="encounter", entity_id=enc.id, detail={"count": len(new)})
-    return _done(db, enc)
 
 
 @router.post("/encounters/{encounter_id}/heard-medicines/save")

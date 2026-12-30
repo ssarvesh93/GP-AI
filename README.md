@@ -92,6 +92,25 @@ The window prints one link for each name. Send each person their own link privat
 6. Choose **Stop recording**. A summary of the conversation is written. Correct it, then approve it.
 7. **Patient summary** shows a summary of the whole history. It is stored, and written again only when the record has changed.
 
+### Drishti, the voice assistant
+
+**Start consultation** asks at once whether the patient agreed. After that tick, choose **Record, with Drishti**, or **Only Drishti, do not record**. The screen says "Drishti is on, and ready for your service". Say "Drishti" first, then what you need. Saying only "Drishti" and waiting for "Yes, doctor?" also works.
+
+| To | Say "Drishti", then for example |
+| --- | --- |
+| Move around | open history, examination, assessment, reports, medicines, plan or sign off; next; go back |
+| Look and analyse | show medical history; present your analysis; analyse the reports; show suggestions; hide suggestions; check the medicines |
+| Talk with the patient | suggest questions; ask the patient; stop asking; start recording; stop recording; summarise the conversation |
+| Write | complaint is fever for three days; diagnosis is viral fever; write in the plan: rest and fluids; note that the pain is worse at night |
+| Medicines and values | prescribe paracetamol 500 mg twice daily for five days; oxygen is 97; save the values; save the medicines |
+| Next appointment | schedule the next appointment in two weeks; follow up on 15 January; set up a reminder by email; cancel the reminder |
+| Finish | what did I forget; prepare the note; return to draft; finish the consultation; print |
+| Answer or control Drishti | yes; cancel; mute; speak; help; turn off |
+
+Drishti asks before anything is saved. Approving the notes, finalizing, choosing a report file and printing need your own press. It goes off when you finalize or leave the consultation. If Drishti is also the name of the patient or somebody in the room, only words that are clearly a command count.
+
+A reminder uses the contact saved for the patient and needs the patient's permission. It is scheduled when you finalize, and goes out at 10 am the day before. It needs the email settings below.
+
 Speech needs a Sarvam key:
 
 1. Sign up at https://dashboard.sarvam.ai and create a key under API Keys.
@@ -131,7 +150,7 @@ The app runs without any key. Add these when you want the real service. Put them
 
 SMS and WhatsApp sending, a licensed drug database and ABHA (ABDM) need a contract or registration first, then a small connector. Until then the app says clearly that they are not connected.
 
-With a real AI key, age, sex and the clinical record are sent to that provider. The app removes the patient's name, contact details and ID numbers it recognises, but free text can still contain something identifying. Photos and scans of reports are sent as pictures, so a printed name goes with them. `AI_READ_IMAGES=false` stops that. While the microphone is on, the sound itself goes to Sarvam, including the patient's voice and any name spoken aloud. The Claude model used here requires 30-day data retention by the provider.
+With a real AI key, age, sex and the clinical record are sent to that provider. The app removes the patient's name, contact details and ID numbers it recognises, but free text can still contain something identifying. Photos and scans of reports are sent as pictures, so a printed name goes with them. `AI_READ_IMAGES=false` stops that. While the microphone is on, the sound itself goes to Sarvam, including the patient's voice and any name spoken aloud. With **Only Drishti**, every piece of speech also goes to Sarvam to look for commands, but GP-AI keeps neither the sound nor the words. The lines Drishti speaks are fixed sentences without patient details. The patient's phone number and email address are never sent to an AI; the reminder goes to your own mail server. The Claude model used here requires 30-day data retention by the provider.
 
 ## What is inside
 

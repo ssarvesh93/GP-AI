@@ -10,6 +10,7 @@ from .audit import record
 from .clinical import consistency, dictation, interview, safety
 from .crypto import sha256
 from .db import utcnow
+from .messaging import reminder_options
 from .models import (HEARD, AIInteraction, Allergy, ClinicalNote, Condition, Document, Encounter, HistoryQuestion, LabResult,
                      Medication, MedicationCheck, MedicationOrder, Message, Observation, Patient, Recording, SafetyAlert, SafetyLimit,
                      Suggestion,                     User)
@@ -341,6 +342,7 @@ def workspace(db: Session, enc: Encounter) -> dict:
             "knowledge_version": good.knowledge_version, "outdated": good.encounter_revision != enc.revision,
             "last_attempt_failed": reasoning.status == "failed",
             "output": good.output, "suggestions": [dump(s) for s in suggestions]},
+        "reminder_options": reminder_options(patient),
         "documents": [dump(d, "storage_key", "checksum") for d in documents], "labs": [lab_out(r) for r in labs],
         "orders": [dump(o) for o in orders], 
         "heard_medicines": [i | {"changes": any(dictation.same_drug(o.drug, i["drug"]) for o in orders)} for i in heard_medicines_waiting(enc)],

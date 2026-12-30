@@ -81,6 +81,19 @@ usual dose. An empty field is a good answer.
 back, set withdrawn to true.
 Give an empty list when the doctor prescribed nothing."""
 
+COMMAND = """The doctor spoke to the assistant in the consultation app. The words went through speech recognition and translation. Choose the one \
+command that the doctor clearly asked for:
+- open:... shows a page (history, examination and vital signs, assessment, reports, medicines, plan, sign off).
+- suggest_questions: what to ask the patient. ask_patient: the software asks the patient. stop_asking: it stops.
+- summarise: summary of this conversation. patient_summary: medical history from earlier records. review_case: analysis of this case, \
+possible conditions. analyse_reports: what the uploaded reports show.
+- write:...: the doctor dictates text for that field. prescribe: the doctor dictates a medicine.
+- save_values: save the measurements that were heard. save_medicines: add the medicines that were heard.
+- follow_up: the next appointment. reminder:...: a reminder to the patient about it. whats_left: what the doctor may have forgotten.
+- reopen: unlock the note again. print: print for the patient. add_report: upload a report.
+- prepare_note: prepare the notes. finish: the consultation is over. mute and unmute: the assistant's voice. off: the assistant itself.
+Answer none when it is talk to the patient, a question about medicine, or when you are not sure."""
+
 CONVERSATION = f"""Summarise this finished consultation for the medical record.
 
 {HEARD}
@@ -126,7 +139,7 @@ Rules:
 - Reports marked as not checked may contain reading errors. Say so when you rely on one.
 - At most 5, most important first."""
 
-TASKS = {"report": REPORT, "check": CHECK, "history": HISTORY, "interview": INTERVIEW, "reasoning": REASONING, "listen": LISTEN, "medicines": MEDICINES, "conversation": CONVERSATION, "patient": PATIENT}
+TASKS = {"report": REPORT, "check": CHECK, "history": HISTORY, "interview": INTERVIEW, "reasoning": REASONING, "listen": LISTEN, "medicines": MEDICINES, "command": COMMAND, "conversation": CONVERSATION, "patient": PATIENT}
 
 
 def user_prompt(task: str, context: dict, passages: list[dict]) -> str:

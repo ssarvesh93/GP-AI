@@ -13,7 +13,7 @@ export interface Me {
   mfa_setup_required: boolean;
   environment: string;
   ai_provider: string;
-  features: Record<"listening" | "spoken_values" | "report_reading" | "mismatch_check" | "area_monitor" | "continuous_questions" | "spoken_medicines", boolean>;
+  features: Record<"listening" | "spoken_values" | "report_reading" | "mismatch_check" | "area_monitor" | "continuous_questions" | "spoken_medicines" | "drishti", boolean>;
   pictures_to_ai: boolean; speech_off: string;
   messaging_mode: string;
   idle_minutes: number;
@@ -42,7 +42,7 @@ export interface Encounter {
   id: string; patient_id: string; doctor_id: string; doctor_name: string; status: Status; revision: number;
   complaint: string; duration_value: number | null; duration_unit: string; history: string; examination: string; assessment: string;
   plan: string; investigations_ordered: string; follow_up_date: string | null; follow_up_note: string; question_mode: boolean;
-  amendment_reason: string; created_at: string; updated_at: string; finalized_at: string | null; finalized_by_name: string;
+  reminder_channel: Channel | null; amendment_reason: string; created_at: string; updated_at: string; finalized_at: string | null; finalized_by_name: string;
 }
 
 export type VitalKey = "systolic" | "diastolic" | "pulse" | "temperature" | "resp_rate" | "spo2" | "glucose" | "weight";
@@ -116,7 +116,7 @@ export interface Note {
 }
 export interface Message { id: string; channel: Channel; body: string; send_at: string; status: string; error: string; sent_at: string | null; attempts: number }
 
-export interface RecordingPart { id: string; seq: number; text: string; status: "waiting" | "done" | "silent" | "failed"; error: string; typed: boolean; language: string; at: string }
+export interface RecordingPart { id: string; seq: number; text: string; status: "waiting" | "done" | "silent" | "failed"; error: string; typed: boolean; language: string; at: string; command?: string }
 export interface Recording {
   id: string; status: "recording" | "stopped" | "deleted"; language: string; created_at: string; stopped_at: string | null; deleted_reason: string;
   seconds: number; has_audio: boolean; parts: RecordingPart[];
@@ -145,7 +145,11 @@ export interface Mismatches {
 /** A medicine the doctor said. It is not in the prescription until the doctor saves it. */
 export interface HeardMedicine extends OrderFields { id: string; rev: number; quote: string; check: (keyof OrderFields)[]; changes: boolean }
 
+/** The patient's saved contact, partly hidden, and what keeps a message from arriving. */
+export interface ReminderOption { channel: Channel; to: string; allowed: boolean; preferred: boolean; problem: string }
+
 export interface Workspace {
+  reminder_options: ReminderOption[];
   heard_medicines: HeardMedicine[]; mismatches: Mismatches; heard_waiting: Partial<Record<VitalKey, HeardValue>>; heard_alerts: Pick<Alert, "severity" | "title" | "trigger" | "action">[];
   encounter: Encounter; patient: Patient; allergies: Allergy[]; medications: Medication[]; conditions: Condition[];
   vitals: Partial<Record<VitalKey, Vital>>; missing: string[]; alerts: Alert[]; questions: Question[];

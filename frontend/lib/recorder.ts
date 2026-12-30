@@ -19,6 +19,10 @@ export const micProblem = (): string =>
 export class Recorder {
   private blocks: Int16Array<ArrayBuffer>[] = [];
   private quiet = 0; private floor = 0.02; private loud = false; private running = false;
+  /** Ends a piece soon after someone stops speaking, so that a command is not kept waiting. */
+  brisk = false;
+  /** Records silence, while this device itself is speaking. */
+  muted = false;
   private constructor(private stream: MediaStream, private ctx: AudioContext, private on: { piece: (file: File, loud: boolean) => void; level: (level: number, seconds: number) => void; lost: (why: string) => void }) {}
 
   static async open(on: Recorder["on"]): Promise<Recorder> {
@@ -49,18 +53,19 @@ export class Recorder {
 
   private take(block: Int16Array<ArrayBuffer>) {
     if (!this.running) return;
+    if (this.muted) block = new Int16Array(block.length);
     let sum = 0;
     for (const s of block) sum += s * s;
     const level = Math.sqrt(sum / BLOCK) / 32768;
     // The room's own noise level: follows a quieter room at once, and a noisier one slowly.
-    this.floor = Math.min(level, this.floor * 1.01 + 0.00001);
+    if (!this.muted) this.floor = Math.min(level, this.floor * 1.01 + 0.00001);
     const still = level < Math.max(0.008, this.floor * 2);
     this.quiet = still ? this.quiet + 1 : 0;
     this.loud ||= !still;
     this.blocks.push(block);
     this.on.level(level, BLOCK / RATE);
     const seconds = (this.blocks.length * BLOCK) / RATE;
-    if ((seconds >= SHORT && this.quiet >= 5) || seconds >= LONG) this.cut();
+    if ((this.brisk && this.loud && seconds >= 1.5 && this.quiet >= 8) || (seconds >= SHORT && this.quiet >= 5) || seconds >= LONG) this.cut();
   }
 
   /** Ends the current piece now and hands it over. */

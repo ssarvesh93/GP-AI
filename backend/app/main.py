@@ -5,13 +5,14 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from . import credit
 from .config import get_settings
 from .db import engine
 from .messaging import Scheduler
 from .notice import read_notice
-from .routers import admin, auth, encounters, heard_medicines, interview, labs, limits, listening, patients, voices
+from .routers import admin, auth, drishti, encounters, heard_medicines, interview, labs, limits, listening, patients, voices
 from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -60,10 +61,13 @@ async def invalid(_: Request, exc: RequestValidationError):
 @app.exception_handler(Exception)
 async def unexpected(request: Request, exc: Exception):
     log.error("%s %s failed: %s", request.method, request.scope.get("route") and request.scope["route"].path, type(exc).__name__)
+    if isinstance(exc, (OSError, OperationalError)):  # for example a full or removed disk, or a database that cannot be written
+        return JSONResponse({"detail": "The computer that runs GP-AI could not store this. Its disk may be full, or its database is not answering. "
+                                       "Tell the person who runs it."}, 507)
     return JSONResponse({"detail": "Something went wrong and your change was not saved. Please try again."}, 500)
 
 
-for r in (auth, patients, encounters, listening, interview, labs, limits, voices, heard_medicines, admin):
+for r in (auth, patients, encounters, listening, interview, labs, limits, voices, heard_medicines, drishti, admin):
     app.include_router(r.router, prefix="/api")
 
 

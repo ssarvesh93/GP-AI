@@ -75,7 +75,7 @@ export function useWorkspace(id: string) {
     return next;
   }), [accept, enqueue, id, saveNow]);
 
-  const refresh = useCallback(() => enqueue(async () => accept(await api<Workspace>(`/encounters/${id}`))), [accept, enqueue, id]);
+  const refresh = useCallback(() => enqueue(async () => { const next = await api<Workspace>(`/encounters/${id}`); accept(next); return next; }), [accept, enqueue, id]);
 
   const resolveConflict = useCallback(async (keepMine: boolean) => {
     if (!keepMine) putDraft({});
@@ -103,6 +103,6 @@ export function useWorkspace(id: string) {
     const now = wsRef.current;
     return !!now && (l.revision > now.encounter.revision || l.heard_medicines.join() !== now.heard_medicines.map((m) => `${m.id} ${m.rev}`).sort().join() || l.heard_waiting.join() !== Object.values(now.heard_waiting).map((v) => v.id).sort().join());
   }, []);
-  return { ws, values, outdated, setField, act, refresh, state, error, retry: () => enqueue(saveNow).catch(() => {}), resolveConflict };
+  return { ws, values, outdated, setField, act, refresh, state, error, retry: () => enqueue(saveNow).catch(() => {}), save: () => enqueue(saveNow), resolveConflict };
 }
 export type WorkspaceApi = ReturnType<typeof useWorkspace>;

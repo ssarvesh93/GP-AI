@@ -117,7 +117,7 @@ def listening(db: Session, enc: Encounter) -> dict:
         "recordings": [dump(r) | {
             "seconds": round(sum(p.seconds for p in parts if p.recording_id == r.id), 1),
             "has_audio": any(p.storage_key for p in parts if p.recording_id == r.id),
-            "parts": [{"id": p.id, "seq": p.seq, "text": p.text or "", "status": p.status, "error": p.error, "typed": not p.storage_key,
+            "parts": [{"id": p.id, "seq": p.seq, "text": p.text or "", "command": p.command or "", "status": p.status, "error": p.error, "typed": not p.storage_key,
                        "language": p.language, "at": p.created_at} for p in parts if p.recording_id == r.id]} for r in recordings],
         "suggestions": {"id": suggestion.id, "at": suggestion.created_at, "provider": suggestion.provider, "model": suggestion.model,
                         **suggestion.output} if suggestion else None,

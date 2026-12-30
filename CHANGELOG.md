@@ -1,5 +1,17 @@
 # What changed
 
+## 1.6.0
+
+- **Drishti**, a voice assistant for the doctor. Start consultation opens the question whether the patient agreed. After that tick Drishti is on, says so on the screen, and carries out commands that begin with its name, such as "Drishti, open medicines". It goes off when the consultation is finalized or the page is left, and is offered again with the next one. The README has the list of commands.
+- Drishti answers in text and with one short spoken line. Details are only on the screen. Its voice can be turned off by voice or with a button.
+- Drishti asks before it saves anything. Approving the note and finalizing stay a press by the doctor. While GP-AI asks the patient questions, only "Drishti, stop asking" is carried out.
+- Words meant for Drishti are kept apart from the conversation, so they do not reach the summary, the suggestions or the prescription. Its own voice is not recorded.
+- It points out steps that may have been forgotten, with the command for each.
+- Next appointment and reminder by voice. A reminder asked for during the consultation is scheduled when it is finalized. GP-AI signs in to the mail server at once, so a wrong setting is noticed while the patient is still there. WhatsApp and SMS are not connected, and Drishti says so.
+- A lost connection, a full disk, a stopped microphone, used-up AI credit and speech that could not be turned into text are told in voice and text, and so is the recovery. Parts of a recording that could not be turned into text are tried again by themselves.
+- A failed answer from the speech service (408 and 504) is tried again once before the part is marked as failed.
+- To switch Drishti off, set `FEATURES_OFF=drishti`.
+
 ## 1.5.0
 
 - The voice for patients is chosen by the app. It finds the patient's language from the conversation, uses a calm female voice made for that language, and changes when the patient changes language. Choosing a voice by hand (1.4.0) is gone.

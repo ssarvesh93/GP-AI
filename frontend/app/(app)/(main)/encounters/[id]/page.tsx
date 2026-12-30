@@ -9,6 +9,7 @@ import { LabReview } from "@/components/lab-review";
 import { CreditNotice } from "@/components/session";
 import { Button, Loading, Notice, Spinner, StatusTag } from "@/components/ui";
 import { AssessmentStep } from "@/components/workspace/assessment-step";
+import { Drishti } from "@/components/workspace/drishti";
 import { ExamStep, HeardValues } from "@/components/workspace/exam-step";
 import { HistoryStep } from "@/components/workspace/history-step";
 import { ListeningChip, ListeningPanel } from "@/components/workspace/listening-panel";
@@ -98,6 +99,7 @@ export default function Consultation() {
           <aside className="stack"><SafetyPanel ws={ws} w={w} /><MismatchPanel ws={ws} w={w} locked={locked} /></aside>
         </div>
       </div>
+      <Drishti w={w} ws={ws} listen={listen} step={step} go={go} steps={STEPS.map(([k, label]) => [k, label] as const)} />
       {ws.encounter.question_mode && !locked && <PatientQuestions ws={ws} w={w} listen={listen} />}
     </>
   );
