@@ -1,5 +1,11 @@
 # What changed
 
+## 1.4.0
+
+- Doctors can listen to the voices that ask patients questions, and choose one for each language and a speed. Open Account, then Voice for patient questions.
+- English and Hindi questions now use Sarvam's newer voices in a medical style until the doctor chooses another. If a voice is withdrawn, the earlier one takes over.
+- The app says when questions are spoken by the device's own robotic voice because Sarvam is off or its credit is used up.
+
 ## 1.3.1
 
 - `--invite` and `--share` show the links only when they really open from outside. Before, the links were shown at once, although Cloudflare can take up to 30 minutes to publish a new one.

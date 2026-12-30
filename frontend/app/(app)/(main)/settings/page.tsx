@@ -2,6 +2,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/session";
 import { Button, Confirmed, Notice, TextField, useToast } from "@/components/ui";
+import { VoicePicker } from "@/components/voice-picker";
 import { useAction } from "@/components/workspace/shared";
 import { api, errorText } from "@/lib/api";
 import { dateTime } from "@/lib/format";
@@ -28,6 +29,7 @@ export default function Account() {
       <title>Account | GP-AI</title>
       <div><h1>Account</h1><p className="muted">{me.user.name}, {me.user.email}</p></div>
       {me.mfa_setup_required && <Notice tone="amber" role="alert">Two-step sign-in is required here. Set it up below to continue.</Notice>}
+      {me.roles.includes("doctor") && <section className="sheet stack" id="voice"><div><h2>Voice for patient questions</h2><p className="muted small">Listen to each voice and choose the one that sounds best to you, for each language.</p></div><VoicePicker /></section>}
       <section className="sheet stack">
         <div className="row between"><h2>Two-step sign-in</h2>{me.user.mfa_enabled && <Confirmed>On</Confirmed>}</div>
         {!me.user.mfa_enabled && !setup && <><p>Protect patient records with a code from your phone. Use any authenticator app, such as Google Authenticator or Microsoft Authenticator.</p><div><Button kind="primary" busy={busy === "setup"} onClick={() => go("setup", async () => setSetup(await api("/auth/mfa/setup", { method: "POST" })))}>Set up two-step sign-in</Button></div></>}

@@ -358,6 +358,12 @@ class SpeechIn(Body):
     language: LanguageCode = "en-IN"
 
 
+class VoiceChoice(Body):
+    language: LanguageCode
+    voice: str = Field(max_length=60)
+    pace: Annotated[float, Field(ge=0.7, le=1.2)] = 0.9
+
+
 class SummaryEdit(Body):
     content: dict[str, Long]
     approve: bool = False

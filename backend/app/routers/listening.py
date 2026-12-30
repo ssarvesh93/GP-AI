@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
-from .. import speech
+from .. import speech, voices
 from ..ai.builtin import statements
 from ..ai.deidentify import scrub
 from ..ai.gateway import run_task
@@ -292,7 +292,7 @@ def say(encounter_id: str, question_id: str, body: SpeechIn, cur: Current = Depe
     db.commit()
     try:
         text = speech.translate(text, body.language)
-        sound = base64.b64encode(speech.speak(text, body.language)).decode()
+        sound = base64.b64encode(speech.speak(text, body.language, *voices.chosen(cur.membership.voice, body.language))).decode()
     except speech.SpeechError as e:
         raise HTTPException(502, str(e)) from None
     return {"text": text, "audio": sound}

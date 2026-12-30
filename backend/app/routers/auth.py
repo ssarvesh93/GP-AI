@@ -15,6 +15,7 @@ from ..db import utcnow
 from ..messaging import send_account_link
 from ..models import AccountToken, Clinic, LoginSession, Membership, User
 from ..schemas import ChangePassword, ForgotPassword, Login, MfaCode, RegisterDoctor, SetPassword
+from ..speech import unavailable
 from ..security import COOKIE, Current, check_password, get_db, hash_password, issue_link, signed_in, validate_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -49,6 +50,7 @@ def me_payload(cur: Current) -> dict:
         "mfa_setup_required": cfg.mfa_required and not cur.user.mfa_enabled,
         "environment": cfg.environment, "ai_provider": cfg.ai_provider, "messaging_mode": cfg.messaging_mode,
         "features": {f: feature_on(f) for f in FEATURES},
+        "speech_off": unavailable(),
         "pictures_to_ai": cfg.ai_read_images,
         "idle_minutes": cfg.session_idle_minutes,
     }

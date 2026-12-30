@@ -86,6 +86,7 @@ The window prints one link for each name. Send each person their own link privat
 3. Choose **Show suggestions** when you want to read what the AI suggests. It stays hidden until then.
 4. Choose **Let the AI ask** and the app speaks that question to the patient in their language. The patient can speak or type the answer, and you confirm it.
    Or choose **Let the AI ask until it has enough**. You allow the topics once, and the app then asks one question after another until those topics are complete. You review all answers afterwards.
+   To hear the voices and choose one, open **Account**, then **Voice for patient questions**.
 5. Say measurements aloud, such as "oxygen is 94" or "temperature is 101". They are filled in under Examination, marked **Heard, not saved**. Check them and choose **Save**, or correct or dismiss them. Nothing becomes part of the record until you do. If a heard value would raise an alert, you are told at once
 6. Choose **Stop recording**. A summary of the conversation is written. Correct it, then approve it.
 7. **Patient summary** shows a summary of the whole history. It is stored, and written again only when the record has changed.

@@ -7,7 +7,7 @@ import base64
 
 import httpx
 
-from . import credit
+from . import credit, voices
 from .config import get_settings
 
 BASE = "https://api.sarvam.ai"
@@ -20,7 +20,11 @@ LISTEN_ONLY = {"kok-IN": "Konkani", "ur-IN": "Urdu", "as-IN": "Assamese", "ne-IN
 
 
 class SpeechError(Exception):
-    """Carries a message that is safe to show to the doctor."""
+    """Carries a message that is safe to show to the doctor. `refused`: the service did not accept what was asked, such as a voice."""
+
+    def __init__(self, message: str, refused: bool = False):
+        super().__init__(message)
+        self.refused = refused
 
 
 def unavailable() -> str:
@@ -53,7 +57,7 @@ def _post(path: str, **kw) -> dict:
         credit.report("sarvam", True)
         raise SpeechError(credit.MESSAGE)
     if r.status_code != 200:
-        raise SpeechError(known.get(r.status_code, f"The speech service returned an error ({r.status_code})."))
+        raise SpeechError(known.get(r.status_code, f"The speech service returned an error ({r.status_code})."), r.status_code in (400, 404, 422))
     credit.report("sarvam", False)
     try:
         return r.json()
@@ -80,8 +84,16 @@ def translate(text: str, language: str) -> str:
     return data["translated_text"]
 
 
-def speak(text: str, language: str) -> bytes:
-    data = _post("/text-to-speech", json={"text": text[:2500], "language_code": language, "model": "bulbul:v3", "speaker": "priya", "pace": 0.9})
+def speak(text: str, language: str, voice: str = voices.SAFE, pace: float = voices.PACE, strict: bool = False) -> bytes:
+    """`strict`: fail when the voice is not accepted. Otherwise a patient hears the question in the usual voice."""
+    ask = lambda v: _post("/text-to-speech", json={"text": text[:2500], "language_code": language, "model": voices.model(v), "speaker": v,  # noqa: E731
+                                                   "pace": pace, "enable_preprocessing": True})
+    try:
+        data = ask(voice)
+    except SpeechError as e:
+        if strict or not e.refused or voice == voices.SAFE:
+            raise
+        data = ask(voices.SAFE)
     try:
         return base64.b64decode(data["audios"][0], validate=True)
     except (KeyError, IndexError, TypeError, ValueError):

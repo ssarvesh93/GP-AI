@@ -63,6 +63,7 @@ class Membership(IdMixin, Base):
     registration_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     council: Mapped[str] = mapped_column(String(120), default="", server_default="")
     qualification: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    voice: Mapped[dict[str, Any] | None] = mapped_column(JSONText)  # {"voices": {language: voice}, "pace": 0.9}
     specialty: Mapped[str] = mapped_column(String(120), default="", server_default="")
 
 

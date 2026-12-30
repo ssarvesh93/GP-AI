@@ -12,7 +12,8 @@ type Spoken = { text: string; audio: string };
 
 /** Without a speech service, use an English voice installed on this device. Voices that need the internet are left out, so nothing is sent. */
 function deviceVoice(text: string): boolean {
-  const voice = window.speechSynthesis?.getVoices().find((v) => v.localService && v.lang.startsWith("en"));
+  const english = window.speechSynthesis?.getVoices().filter((v) => v.localService && v.lang.startsWith("en")) ?? [];
+  const voice = english.find((v) => v.lang.replace("_", "-") === "en-IN") ?? english[0];
   if (!voice) return false;
   const u = new SpeechSynthesisUtterance(text);
   u.voice = voice; u.rate = 0.9;

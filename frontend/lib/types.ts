@@ -14,7 +14,7 @@ export interface Me {
   environment: string;
   ai_provider: string;
   features: Record<"listening" | "spoken_values" | "report_reading" | "mismatch_check" | "area_monitor" | "continuous_questions", boolean>;
-  pictures_to_ai: boolean;
+  pictures_to_ai: boolean; speech_off: string;
   messaging_mode: string;
   idle_minutes: number;
 }
