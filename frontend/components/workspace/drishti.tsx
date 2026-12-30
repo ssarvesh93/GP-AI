@@ -20,7 +20,7 @@ const FIELD: Record<TextField, [label: string, step: string]> = {
 };
 const BY_STEP: Record<string, TextField> = { history: "history", exam: "examination", assessment: "assessment", tests: "investigations_ordered", plan: "plan" };
 const COMMANDS: [string, string[]][] = [
-  ["Move around", ["open history", "open examination", "open assessment", "open reports", "open medicines", "next", "go back"]],
+  ["Move around", ["open history", "open examination", "open assessment", "open reports", "open medicines", "next", "go back", "close this"]],
   ["Look and analyse", ["show medical history", "present your analysis", "analyse the reports", "take a photo of the report", "use my phone", "upload a report", "show suggestions", "check the medicines"]],
   ["Talk with the patient", ["suggest questions", "ask the patient", "stop asking", "start recording", "stop recording", "summarise the conversation"]],
   ["Write", ["complaint is fever for three days", "write in the plan: rest and fluids", "prescribe paracetamol 500 mg twice daily for five days"]],
@@ -29,6 +29,8 @@ const COMMANDS: [string, string[]][] = [
   ["Finish", ["what did I forget", "prepare the note", "return to draft", "finish the consultation", "print"]],
   ["Drishti itself", ["mute", "speak", "help", "turn off"]],
 ];
+/** These do not put something else on the screen, so an open summary or list of commands stays until the doctor closes it. */
+const STAYS = new Set(["unknown", "patient_summary", "mute", "unmute", "off", "yes", "no", "values", "prescribe", "save_values", "stop_recording", "hide_suggestions", "photo"]);
 type Tip = { key: string; at: number; text: string; say: string };
 /** Steps the doctor may have forgotten, in the order of the pages. `at`: the page after which it is worth saying. */
 function forgotten(ws: Workspace, values: Encounter, features: Record<string, boolean>): Tip[] {
@@ -65,6 +67,12 @@ export function Drishti({ w, ws, listen, step, go, steps }: Props) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [saving, setSaving] = useState(false);
   const [help, setHelp] = useState(false);
+  const [called, setCalled] = useState(0); // when the name alone was heard
+  useEffect(() => {
+    if (!called) return;
+    const t = setTimeout(() => setCalled(0), 12_000);
+    return () => clearTimeout(t);
+  }, [called]);
   const [voice, setVoice] = useState(true);
   const on = me.features.drishti, { awake } = listen;
   const noSpeech = creditOut === "all" || creditOut === "speech";
@@ -93,19 +101,21 @@ export function Drishti({ w, ws, listen, step, go, steps }: Props) {
   const obey = useCallback(async (c: Command, late: boolean) => {
     const n = now.current, { w, listen } = n, id = n.ws.encounter.id;
     const quick = ["stop_asking", "mute", "no", "off"].includes(c.name);
-    if (late && !quick) { if (!["wake", "unknown"].includes(c.name)) tell("That command reached me late, so I did not do it. Please say it again.", `Heard: ${c.said}`, true); return; }
-    if (c.name !== "patient_summary") ask("close-summary");
-    setHelp(false);
+    if (late && !quick) { if (c.name !== "unknown") tell("That command reached me late, so I did not do it. Please say it again.", `Heard: ${c.said}`, true); return; }
+    // The name alone changes nothing: what is open stays open, and nothing is spoken, because the doctor is about to speak and the microphone must hear it.
+    if (c.name === "wake") { setCalled(Date.now()); return; }
+    setCalled(0);
+    if (!STAYS.has(c.name)) { ask("close-summary"); setHelp(false); }
     const draft = n.ws.encounter.status === "draft";
     const label = (k: string) => steps.find(([s]) => s === k)?.[1] ?? k;
     const visit = (k: string) => { if (now.current.step !== k) n.go(k); };
     const wait = (text: string) => setReply({ text, busy: true });
     const there = (k: string, thing: string) => (now.current.step === k ? `${thing} is on your screen.` : `${thing} is ready on the ${label(k)} page.`);
-    const free = ["open", "next", "back", "patient_summary", "finish", "mute", "unmute", "yes", "no", "help", "off", "wake", "unknown", "stop_asking", "reminder", "reopen", "print", "whats_left"];
+    const free = ["open", "next", "back", "patient_summary", "finish", "mute", "unmute", "yes", "no", "help", "off", "close", "unknown", "stop_asking", "reminder", "reopen", "print", "whats_left"];
     if (!draft && !free.includes(c.name)) return tell("This consultation is in review, so I cannot change it.", "To change something, choose Return to draft on the Sign off page.");
     try {
       switch (c.name) {
-        case "wake": return tell("Yes, doctor?");
+        case "close": ask("close-summary"); ask("close-reports"); setHelp(false); return tell("Closed.");
         case "unknown": return tell("I did not understand that command.", `Heard: ${c.said}. Say “Drishti, help” to see what I can do.`);
         case "help": setHelp(true); return tell("The commands are on your screen.");
         case "mute": chooseVoice(false); return setReply({ text: "My voice is off. I answer in text only." });
@@ -118,11 +128,11 @@ export function Drishti({ w, ws, listen, step, go, steps }: Props) {
           if (!complete(n.pending)) return tell("Please complete this on your screen first.");
           return confirm(n.pending);
         }
-        case "open": visit(c.arg); return tell(`${label(c.arg)} page.`);
+        case "open": if (!c.arg) { listen.attend(); return tell("Which page?", `Say, for example, “medicines”. The pages are: ${steps.map(([, l]) => l).join(", ")}.`); } visit(c.arg); return setReply({ text: `${label(c.arg)} page.` }); // seen at once, so nothing is said and the next command can follow
         case "next": case "back": {
           const to = steps[steps.findIndex(([k]) => k === n.step) + (c.name === "next" ? 1 : -1)];
           if (!to) return tell(c.name === "next" ? "This is the last page." : "This is the first page.");
-          n.go(to[0]); return tell(`${to[1]} page.`);
+          n.go(to[0]); return setReply({ text: `${to[1]} page.` });
         }
         case "show_suggestions": ask("show-suggestions"); window.scrollTo({ top: 0 }); return tell(listen.data?.suggestions || listen.mic === "on" ? "The suggestions are on your screen." : "There are no suggestions yet.");
         case "hide_suggestions": ask("hide-suggestions"); return tell("The suggestions are hidden.");
@@ -378,6 +388,7 @@ export function Drishti({ w, ws, listen, step, go, steps }: Props) {
       </div>
     </div>
     {problems.map(([k, , text]) => <p key={k} className="problem small" role="alert"><AlertTriangle size={16} aria-hidden />{text}</p>)}
+    {called > 0 && awake && <p className="row small" style={{ gap: 7, color: "var(--pen)" }} role="status"><Mic size={16} aria-hidden /><strong>I am listening. Say what you need.</strong></p>}
     {reply && !pending && <div role="status" className="stack tight reply"><p className={reply.bad ? "row bad" : "row"} style={{ gap: 7, flexWrap: "nowrap" }}>{reply.busy && <Spinner size={16} />}<strong>{reply.text}</strong></p>{reply.more && <div className="small">{reply.more}</div>}</div>}
     {pending && <form className="stack tight reply" onSubmit={(e) => { e.preventDefault(); confirm(pending); }}>
       <p role="status"><strong>{pending.title}</strong></p>

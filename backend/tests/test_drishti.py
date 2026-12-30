@@ -2,6 +2,7 @@
 import smtplib
 from datetime import date, timedelta
 
+import httpx
 import pytest
 
 from app import assistant, messaging
@@ -23,7 +24,7 @@ from .test_listening import heard, record, sound  # noqa: F401
 def test_commands(said, name, arg):
     rest, (c,) = assistant.take(said)
     assert (c.name, c.arg) == (name, arg)
-    assert rest == (said if name == "unknown" else "")  # nothing said is lost when it was not a command
+    assert rest == (said.split(", ", 1)[1] if name == "unknown" else "")  # nothing said is lost when it was not a command
 
 
 @pytest.mark.parametrize("said,field,text", [
@@ -55,6 +56,9 @@ def test_talk_around_a_command_stays_in_the_conversation():
 
 def test_the_name_alone_waits_for_the_command():
     assert assistant.take("Open medicines. It hurts here.", awake=True) == ("It hurts here.", [assistant.Command("open", "medicines", "", "Open medicines.")])
+    assert assistant.take("Yes.", awake=True) == ("Yes.", [])
+    assert [c.name for c in assistant.take("Drishti. Drishti, open medicines.")[1]] == ["open"]
+    assert [c.name for c in assistant.take("Drishti, next. Drishti")[1]] == ["next", "wake"]
     assert assistant.take("It hurts here.", awake=True) == ("It hurts here.", [])
 
 
@@ -75,7 +79,7 @@ def test_a_patient_called_drishti():
     ("Drishti, show medical history.", "patient_summary"), ("Drishti, show me the patient's full medical history.", "patient_summary"),
     ("Drishti, present your analysis on the history.", "review_case"), ("Drishti, give me your analysis.", "review_case"),
     ("Drishti, analyse the uploaded reports.", "analyse_reports"), ("Drishti, analyze reports uploaded.", "analyse_reports"),
-    ("Drishti, mute.", "mute"), ("Drishti, turn off your voice.", "mute"), ("Drishti, unmute.", "unmute"), ("Drishti, show history.", "open"),
+    ("Drishti, mute.", "mute"), ("Drishti, turn off your voice.", "mute"), ("Drishti, unmute.", "unmute"), ("Drishti, show history.", "patient_summary"),
     ("Drishti, stop listening.", "stop_recording"), ("Drishti, show reports.", "open")])
 def test_more_commands(said, name):
     assert [c.name for c in assistant.take(said)[1]] == [name]
@@ -106,6 +110,17 @@ def test_a_command_is_not_part_of_the_conversation(doc, visit, heard):  # noqa: 
     assert "steam" not in str(heard.sent[-1]).lower()
 
 
+@pytest.mark.parametrize("without_hint,commands", [("", []), ("Hmm.", []), ("Trishti.", ["wake"])])
+def test_noise_taken_for_the_name_calls_nobody(doc, visit, heard, monkeypatch, without_hint, commands):  # noqa: F811
+    _, e = visit()
+    first = httpx.post
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: httpx.Response(200, json={"transcript": without_hint, "language_code": "en-IN"})
+                        if url.endswith("/speech-to-text") and "keyterms" not in kw["data"] else first(url, **kw))
+    heard.say = "Drishti. Drishti."
+    _, out = piece(doc, e)
+    assert [c["name"] for c in out["drishti"]] == commands and not out["recordings"][0]["parts"][0]["text"]
+
+
 def test_words_the_rules_do_not_know_go_to_the_ai(doc, visit, heard):  # noqa: F811
     _, e = visit()
     heard.say, heard.ai = "It is dry. Drishti, take me where I can see the blood results.", {"command": "open:tests"}
@@ -113,7 +128,7 @@ def test_words_the_rules_do_not_know_go_to_the_ai(doc, visit, heard):  # noqa: F
     assert out["drishti"][0]["arg"] == "tests" and out["recordings"][0]["parts"][0]["text"] == "It is dry."
     heard.say, heard.ai = "Drishti, how is the weather?", {"command": "none"}
     out = piece(doc, e, 2, r)[1]
-    assert out["drishti"][0]["name"] == "unknown" and out["recordings"][0]["parts"][1]["text"] == heard.say
+    assert out["drishti"][0]["name"] == "unknown" and out["recordings"][0]["parts"][1]["text"] == "how is the weather?"
 
 
 def test_answers_of_the_patient_cannot_command(doc, visit, heard):  # noqa: F811
@@ -185,7 +200,8 @@ def test_the_replies_are_spoken_once(doc, heard):  # noqa: F811
     ("Schedule the next appointment in two weeks", "follow_up", "14"), ("Book an appointment on 15 January.", "follow_up", "16"), ("Schedule an appointment next Monday.", "follow_up", "5"),
     ("Follow up tomorrow.", "follow_up", "1"), ("In two weeks.", "follow_up", "14"), ("Set up the follow-up.", "follow_up", ""), ("Follow up on 31 February.", "unknown", ""),
     ("Set up WhatsApp.", "reminder", "whatsapp"), ("Email.", "reminder", "email"), ("Set up a reminder by email.", "reminder", "email"), ("Remind the patient.", "reminder", ""),
-    ("Cancel the reminder.", "reminder", "none"), ("What did I forget?", "whats_left", ""), ("Return to draft.", "reopen", ""), ("Print it.", "print", ""), ("Upload a report.", "add_report", ""),
+    ("Cancel the reminder.", "reminder", "none"), ("What did I forget?", "whats_left", ""), ("Return to draft.", "reopen", ""), ("Print it.", "print", ""), ("Upload a report.", "add_report", ""), ("Close this.", "close", ""), ("Close the history.", "close", ""), ("Close the consultation.", "finish", ""),
+    ("Show up history.", "patient_summary", ""), ("Show the history.", "patient_summary", ""), ("Open history.", "open", "history"),
     ("Take a photo of the report.", "photo", ""), ("Take the photo.", "photo", ""), ("Scan the report.", "photo", ""), ("Use my phone.", "phone_camera", ""), ("Use my phone as the camera.", "phone_camera", "")])
 def test_appointments_and_reminders(said, name, arg):
     _, (c,) = assistant.take("Drishti, " + said, today=date(2026, 12, 30))
@@ -273,3 +289,51 @@ def test_what_leaves_the_app(doc, visit, heard):  # noqa: F811
     doc.http.post(f"/api/encounters/{e}/drishti/hear", files={"file": ("a.wav", sound(), "audio/wav")})
     sent = str(heard.sent[before:]).lower()
     assert "paracetamol 500 mg" in sent and not any(x in sent for x in ("zubeida", "quraishi", "98111"))
+
+
+@pytest.mark.parametrize("said,name,arg", [
+    *[(s, "next", "") for s in ("Move to next page.", "Move to the next page.", "Go to next page.", "Next page.", "Take me to the next page please.", "Go forward.", "Change to the next tab.", "Go one page ahead.",
+                                "Can you move to the next page?", "Please go to the next step.", "Switch to next section.", "Next.", "Move ahead.", "Proceed to the next page.")],
+    *[(s, "back", "") for s in ("Move to previous page.", "Go to the previous page.", "Go one page back.", "Take me back.", "Move back.", "Go back to the previous page.", "Previous.", "Go back.")],
+    *[(s, "open", a) for s, a in (("Move to medicines page.", "medicines"), ("Move to the reports page.", "tests"), ("Take me to the examination page.", "exam"), ("Medicines page.", "medicines"), ("Medicines.", "medicines"), ("Examination.", "exam"), ("Reports.", "tests"), ("Move to examination.", "exam"), ("Move to reports.", "tests"), ("Change to reports.", "tests"),
+                                  ("Go to history page.", "history"), ("Show the history page.", "history"), ("Go back to history.", "history"), ("Switch to assessment.", "assessment"), ("Page 3.", "assessment"),
+                                  ("Go to the fourth page.", "tests"), ("Go to step two.", "exam"), ("Last page.", "signoff"), ("Go to the last page.", "signoff"), ("Jump to sign off.", "signoff"), ("Move on to plan.", "plan"),
+                                  ("I want to see the reports.", "tests"), ("Move to this page.", ""), ("Change the page.", ""))],
+    ("Print this page.", "print", ""), ("Go to the next patient.", None, ""), ("Schedule the next appointment.", "follow_up", ""), ("Change the medicine.", None, ""), ("Continue asking.", "ask_patient", ""),
+    ("Open your mouth.", None, ""), ("Show me your back.", None, "")])
+def test_pages_in_the_words_doctors_use(said, name, arg):
+    command = assistant.understand(said)[0]
+    assert (command and command.name, command.arg if command else "") == (name, arg)
+
+
+@pytest.mark.parametrize("said,left", [
+    ("Drishti. I have fever since Monday.", "I have fever since Monday."), ("Drishti, open medicines. The cough is dry.", "The cough is dry."),
+    ("Drishti, I have pain in my chest.", "I have pain in my chest."), ("Please Drishti open medicines. It hurts.", "It hurts."), ("Open medicines, Drishti. It hurts.", "It hurts."),
+    ("The medical history is on your screen. I took paracetamol.", "I took paracetamol."), ("My daughter Drishti has fever too.", "My daughter Drishti has fever too."),
+    ("Drishti is my daughter. She coughs.", "Drishti is my daughter. She coughs."), ("Drishti, prescribe paracetamol 500 mg twice daily.", "prescribe paracetamol 500 mg twice daily."),
+    ("Yes doctor. No cough.", "Yes doctor. No cough."), ("Drishti.\nDrishti.\nFever.", "Fever.")])
+def test_the_conversation_holds_nothing_of_the_assistant(said, left):
+    assert assistant.conversation_only(said) == left
+
+
+def test_old_conversations_are_cleaned_for_the_ai(doc, visit, heard):  # noqa: F811
+    from app.db import SessionLocal
+    from app.models import RecordingPart
+    _, e = visit()
+    heard.say = "Fever for three days."
+    r, _ = piece(doc, e)
+    with SessionLocal() as db:
+        from app.db import set_clinic
+        from app.models import Recording
+        rec = db.get(Recording, r)
+        if rec:
+            set_clinic(db, rec.clinic_id)
+        db.query(RecordingPart).filter_by(recording_id=r).update({"text": "Drishti. Fever for three days. Please Drishti open medicines."})
+        db.commit()
+    doc("POST", f"/recordings/{r}/stop")
+    heard.ai = {"summary": "Fever for three days. Drishti was mentioned several times.", "symptoms": ["Fever"], "denied": [], "background": ["Daughter Drishti has asthma"], "advice": [],
+                "unclear": ["The word Drishti was repeated"]}
+    out = doc("POST", f"/encounters/{e}/listening/summary")["summary"]["content"]
+    asked = str(heard.sent[-1][1]["json"]["messages"][1]).lower()
+    assert "drishti" not in asked and "fever for three days" in asked
+    assert out["summary"] == "Fever for three days." and out["unclear"] == "" and "asthma" in out["background"]

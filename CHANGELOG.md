@@ -1,5 +1,16 @@
 # What changed
 
+## 1.8.1
+
+- Room noise no longer calls Drishti. Sound without a voice, such as a fan or a click, is not a command, and while nothing is recorded it is not sent to Sarvam. When Sarvam hears only the name, GP-AI checks it a second time.
+- Drishti no longer says "Yes, doctor?" when it hears only its name. The screen says "I am listening" instead. The spoken words had also silenced the microphone, so the command that followed was missed and the name had to be said again.
+- A short pause after the name no longer separates it from the command.
+- The medical history and the list of commands stay open until the doctor closes them or asks for something else. Before, hearing the name again was enough to close them. New command: "Drishti, close this".
+- The name of Drishti, commands to it and its replies stay out of the summary, the suggestions, the prescription and everything else the AI writes. This also holds for conversations that were recorded before. A summary that was written with them says that it can be written again. A person called Drishti, such as a relative, stays.
+- Pages can be asked for in any usual words: "move to the next page", "go one page back", "take me to the medicines page", "page 3", or only "medicines". This also works while GP-AI asks the patient. The page changes without a spoken reply, so the next command can follow at once.
+- "Drishti, show the history" shows the medical history. "Drishti, open history" opens the History page.
+- After the name alone, a "yes" is not taken as a confirmation, because the patient may have said it. Say "Drishti, yes".
+
 ## 1.8.0
 
 - **Hands-free questions.** After each question GP-AI listens by itself. When the patient stops talking, the reply is registered and the next question follows. No button and no yes or no is needed. A patient who only pauses is not cut off.

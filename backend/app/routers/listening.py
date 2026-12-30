@@ -359,7 +359,7 @@ def summarise(encounter_id: str, cur: Current = Depends(doctor), db: Session = D
     if result.status != "ok":
         db.commit()
         raise HTTPException(502, result.error)
-    out = result.output
+    out = assistant.without_itself(result.output)
     content = {"summary": out["summary"]} | {k: "\n".join(f"- {x}" for x in out[k]) for k in TITLES}
     if len(heard) > FULL_CHARS:
         content["unclear"] = "- The conversation was very long, so its beginning is not covered.\n" + content["unclear"]
@@ -410,7 +410,7 @@ def summarise_patient(patient_id: str, body: SummaryRequest, cur: Current = Depe
         if result.status != "ok":
             db.commit()
             raise HTTPException(502, result.error)
-        latest = PatientSummary(patient_id=p.id, interaction_id=result.id, content=result.output, record_hash=basis)
+        latest = PatientSummary(patient_id=p.id, interaction_id=result.id, content=assistant.without_itself(result.output), record_hash=basis)
         db.add(latest)
         db.flush()
     record(db, "summary.view", user=cur.user, entity="patient", entity_id=p.id)

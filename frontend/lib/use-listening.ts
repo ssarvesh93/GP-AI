@@ -8,7 +8,7 @@ import type { WorkspaceApi } from "./use-workspace";
 /** Sent while someone is speaking, so that the screen does not lock in the middle of a consultation. */
 export const STILL_HERE = "gpai:still-here";
 const MEDICINES_EVERY = 12_000, SUGGEST_EVERY = 20_000, AFTER_FAILURE = 60_000;
-type Piece = { rid: string; seq: number; file: File; at: number };
+type Piece = { rid: string; seq: number; file: File; voice: boolean; at: number };
 export interface Command { name: string; arg: string; text: string; said: string }
 const TOO_LATE = 30_000; // a command that arrives later than this is not carried out
 type Mic = "off" | "starting" | "on" | "saving";
@@ -41,19 +41,20 @@ export function useListening(id: string, w: WorkspaceApi) {
   const [awake, setAwake] = useState(false);
   const [lost, setLost] = useState("");
   const [hearError, setHearError] = useState("");
-  const awakeRef = useRef(false), called = useRef(0);
+  const awakeRef = useRef(false), called = useRef(0), obeyed = useRef(0);
   const heed = useRef<(c: Command, late: boolean) => void>(() => {});
   const wake = useCallback((on: boolean) => { awakeRef.current = on; setAwake(on); setHearError(""); if (recorder.current) recorder.current.brisk = on; }, []);
   const deliver = useCallback((commands: Command[] | undefined, at: number) => {
     if (!awakeRef.current) return;
     for (const c of commands ?? []) {
+      obeyed.current++;
       if (c.name === "wake") called.current = Date.now() + 12_000; else called.current = 0;
       heed.current(c, Date.now() - at > TOO_LATE);
     }
   }, []);
   /** After a question from Drishti, the answer does not need the name. */
   const attend = useCallback(() => { called.current = Date.now() + 15_000; }, []);
-  const flags = () => (awakeRef.current ? `&drishti=1${Date.now() < called.current ? "&awake=1" : ""}` : "");
+  const flags = (at: number) => (awakeRef.current ? `&drishti=1${at < called.current ? "&awake=1" : ""}` : "");
   const session = useRef<{ rid: string; seq: number }>({ rid: "", seq: 0 });
   const queue = useRef<Piece[]>([]);
   const sending = useRef<Promise<void> | null>(null);
@@ -71,11 +72,11 @@ export function useListening(id: string, w: WorkspaceApi) {
   const send = useCallback(() => {
     sending.current ??= (async () => {
       while (queue.current.length) {
-        const { rid, seq, file, at } = queue.current[0];
+        const { rid, seq, file, voice, at } = queue.current[0];
         try {
-          const got = await call(`/recordings/${rid}/parts?seq=${seq}${flags()}`, { file }) as Listening & { drishti?: Command[] };
+          const got = await call(`/recordings/${rid}/parts?seq=${seq}${flags(at)}`, { file }) as Listening & { drishti?: Command[] };
           setError("");
-          deliver(got.drishti, at);
+          if (voice) deliver(got.drishti, at); // the service can take room noise for the name
         } catch (e) {
           setError(`Part of the recording is not saved yet. ${errorText(e)}`);
           const again = !(e instanceof ApiError) || e.status === 0 || e.status === 401 || e.status >= 500;
@@ -90,12 +91,16 @@ export function useListening(id: string, w: WorkspaceApi) {
   }, [call, deliver]);
 
   /** While nothing is recorded, speech is only searched for commands and then thrown away. */
-  const hear = useCallback(async (file: File) => {
+  const heard = useRef<Promise<void>>(Promise.resolve());
+  const hear = useCallback((file: File) => {
     const at = Date.now();
+    // One after another, so that a command said just after the name finds that the name was heard.
+    heard.current = heard.current.then(async () => {
     try {
-      deliver((await api<{ drishti: Command[] }>(`/encounters/${id}/drishti/hear?${flags().slice(1)}`, { file })).drishti, at);
+      deliver((await api<{ drishti: Command[] }>(`/encounters/${id}/drishti/hear?${flags(at).slice(1)}`, { file })).drishti, at);
       setHearError("");
     } catch (e) { setHearError(errorText(e)); }
+    });
   }, [deliver, id]);
 
   const summarise = useCallback(async () => {
@@ -125,13 +130,13 @@ export function useListening(id: string, w: WorkspaceApi) {
   }, [call, refresh, send, summarise]);
 
   const open = useCallback(() => Recorder.open({
-    piece: (file, loud) => {
+    piece: (file, loud, voice) => {
       if (loud) window.dispatchEvent(new Event(STILL_HERE));
       if (session.current.rid) {
-        queue.current.push({ rid: session.current.rid, seq: ++session.current.seq, file, at: Date.now() });
+        queue.current.push({ rid: session.current.rid, seq: ++session.current.seq, file, voice, at: Date.now() });
         setUnsent(queue.current.length);
         send();
-      } else if (loud && awakeRef.current) hear(file);
+      } else if (voice && awakeRef.current) hear(file); // room noise is not sent
     },
     level: (l, s) => { if (session.current.rid) { setLevel(l); setSeconds((t) => t + s); } },
     lost: (why) => {
@@ -163,7 +168,7 @@ export function useListening(id: string, w: WorkspaceApi) {
     if (!r) return;
     clearTimeout(loudAgain.current);
     if (on) r.muted = true;
-    loudAgain.current = setTimeout(() => { r.muted = false; }, on ? 30_000 : 300); // never silent for longer, even if the end is missed
+    loudAgain.current = setTimeout(() => { r.muted = false; }, on ? 30_000 : 500); // never silent for longer, even if the end is missed
   }, []);
 
   const start = useCallback(async (language: string, withDrishti = false) => {
@@ -287,7 +292,8 @@ export function useListening(id: string, w: WorkspaceApi) {
    * Gives null when the caller no longer needs it, and `why` when there was nothing that could be registered.
    */
   const awaitReply = useCallback(async (from: number, o: { silence: number; still: () => boolean; enough: { current: boolean }; onPhase: (p: "listening" | "writing" | "heard", text: string) => void }) => {
-    const r = recorder.current, begun = Date.now();
+    const r = recorder.current;
+    let begun = Date.now(), orders = obeyed.current;
     if (!r) return null;
     r.voiced = 0; r.silent = 0;
     for (let start = 0; ;) {
@@ -303,6 +309,7 @@ export function useListening(id: string, w: WorkspaceApi) {
       if (!o.still()) return null;
       const late = o.enough.current || Date.now() - start > LONGEST;
       if (r.voiced >= WORD && !late) { o.onPhase("listening", text); continue; } // went on talking meanwhile
+      if (!text && obeyed.current > orders) { orders = obeyed.current; begun = Date.now(); start = 0; o.onPhase("listening", ""); continue; } // the doctor spoke to Drishti
       if (!text) return { ...heard, why: "unclear" };
       o.onPhase("heard", text);
       for (let i = 0; i < 12 && r.voiced < WORD; i++) { await wait(100); if (!o.still()) return null; }

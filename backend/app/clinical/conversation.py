@@ -6,6 +6,7 @@ from array import array
 
 from sqlalchemy.orm import Session
 
+from .. import assistant
 from ..ai.deidentify import scrub
 from ..config import get_settings
 from ..crypto import decrypt_bytes, encrypt_bytes, sha256
@@ -79,8 +80,11 @@ def parts_of(db: Session, recordings: list[Recording]) -> list[RecordingPart]:
 
 
 def transcript(db: Session, encounter_id: str) -> str:
+    """The conversation as every AI task and rule reads it. What was said to or by the assistant is not part of it, also in older recordings."""
     recordings = rows(db, Recording, Recording.encounter_id == encounter_id, Recording.status != "deleted")
-    return "\n".join(p.text for p in parts_of(db, recordings) if p.status == "done" and p.text)
+    text = "\n".join(p.text for p in parts_of(db, recordings) if p.status == "done" and p.text)
+    enc = db.get(Encounter, encounter_id) if text else None
+    return assistant.conversation_only(text, sure=not assistant.named(db.get(Patient, enc.patient_id).name)) if enc else text
 
 
 def current_summary(db: Session, encounter_id: str) -> ConversationSummary | None:
@@ -169,5 +173,5 @@ def patient_summary_out(db: Session, s: PatientSummary | None, current_hash: str
     if not s:
         return None
     ai = db.get(AIInteraction, s.interaction_id)
-    return dump(s, "record_hash") | {"outdated": s.record_hash != current_hash, "provider": ai.provider, "model": ai.model,
+    return dump(s, "record_hash") | {"content": assistant.without_itself(s.content), "outdated": s.record_hash != current_hash, "provider": ai.provider, "model": ai.model,
                                      "reviewed_by_name": names(db, [s.reviewed_by]).get(s.reviewed_by, "")}

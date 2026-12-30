@@ -38,7 +38,7 @@ def heed(db: Session, enc: Encounter, cur: Current, text: str, awake: bool) -> t
             commands = [new if x is c else x for x in commands]
             if name not in assistant.KEPT:
                 at = rest.rfind(c.said.strip())
-                rest = " ".join((rest[:at].rstrip().rsplit(None, 1)[0] if len(rest[:at].split()) > 1 else "", rest[at + len(c.said.strip()):])).strip() if at >= 0 else rest
+                rest = " ".join((rest[:at] + rest[at + len(c.said.strip()):]).split()) if at >= 0 else rest
     return rest, commands
 
 

@@ -73,7 +73,7 @@ export function LabReview({ documents, labs, patientId, uploadPath, locked, run,
   const [reading, setReading] = useState<string[]>([]);
   const [view, setView] = useState<ReportFile | null>(null);
   const [taking, setTaking] = useState<"" | "camera" | "phone">("");
-  useEffect(() => onAsk((what) => { if (!locked && (what === "camera" || what === "phone")) setTaking(what); }), [locked]);
+  useEffect(() => onAsk((what) => { if (!locked && (what === "camera" || what === "phone")) setTaking(what); if (what === "close-reports") { setTaking(""); setView(null); } }), [locked]);
   const [edit, setEdit] = useState<{ doc: ReportFile; result?: LabResult } | null>(null);
 
   async function go(key: string, task: () => Promise<unknown>) {

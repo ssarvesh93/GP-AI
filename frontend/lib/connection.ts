@@ -12,7 +12,7 @@ export const connection = {
 export const useConnection = () => useSyncExternalStore(connection.watch, connection.now, () => "" as const);
 
 /** One component asks another to do something, for example when the doctor said it. */
-type Ask = "summary" | "close-summary" | "microphone" | "camera" | "phone" | "show-suggestions" | "hide-suggestions";
+type Ask = "summary" | "close-summary" | "close-reports" | "microphone" | "camera" | "phone" | "show-suggestions" | "hide-suggestions";
 export const ask = (what: Ask) => window.dispatchEvent(new CustomEvent("gpai:ask", { detail: what }));
 export function onAsk(f: (what: Ask) => void) {
   const g = (e: Event) => f((e as CustomEvent<Ask>).detail);

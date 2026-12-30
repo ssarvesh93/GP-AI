@@ -1,5 +1,9 @@
+import { pitched } from "./pitch";
+
 const RATE = 16000, BLOCK = 1600; // samples in a second, and in each tenth of a second that arrives
 const SHORT = 6, LONG = 25; // seconds: a pause ends a piece after SHORT, and LONG ends it in any case
+const VOICE = 2; // tenths of a second that sound like a voice: less is a fan, a click or rustling, and is never a command
+const NAME = 12; // tenths of a second: so little speech may be only the name, so wait longer for the command that belongs to it
 
 function wav(blocks: Int16Array<ArrayBuffer>[]): File {
   const bytes = blocks.reduce((n, b) => n + b.byteLength, 0);
@@ -18,14 +22,14 @@ export const micProblem = (): string =>
 /** Records the microphone as short WAV pieces, cut at pauses, so that nothing said is lost if the browser closes. */
 export class Recorder {
   private blocks: Int16Array<ArrayBuffer>[] = [];
-  private quiet = 0; private floor = 0.02; private loud = false; private running = false;
+  private quiet = 0; private spoken = 0; private voice = 0; private floor = 0.02; private loud = false; private running = false;
   /** Ends a piece soon after someone stops speaking, so that a command is not kept waiting. */
   brisk = false;
   /** Tenths of a second with a voice, and without one since the last voice. For noticing when a reply has ended. */
   voiced = 0; silent = 0;
   /** Records silence, while this device itself is speaking. */
   muted = false;
-  private constructor(private stream: MediaStream, private ctx: AudioContext, private on: { piece: (file: File, loud: boolean) => void; level: (level: number, seconds: number) => void; lost: (why: string) => void }) {}
+  private constructor(private stream: MediaStream, private ctx: AudioContext, private on: { piece: (file: File, loud: boolean, voice: boolean) => void; level: (level: number, seconds: number) => void; lost: (why: string) => void }) {}
 
   static async open(on: Recorder["on"]): Promise<Recorder> {
     if (micProblem()) throw new Error(micProblem());
@@ -68,19 +72,20 @@ export class Recorder {
     const still = level < Math.max(0.008, this.floor * 2);
     this.quiet = still ? this.quiet + 1 : 0;
     this.loud ||= !still;
+    if (!still) { this.spoken++; if (pitched(block)) this.voice++; }
     if (still) { if (++this.silent > 10 && this.voiced < 3) this.voiced = 0; } else { this.voiced++; this.silent = 0; }
     this.blocks.push(block);
     this.on.level(level, BLOCK / RATE);
     const seconds = (this.blocks.length * BLOCK) / RATE;
-    if ((this.brisk && this.loud && seconds >= 1.5 && this.quiet >= 8) || (seconds >= SHORT && this.quiet >= 5) || seconds >= LONG) this.cut();
+    if ((this.brisk && this.loud && seconds >= 1.5 && this.quiet >= (this.spoken <= NAME ? 16 : 8)) || (seconds >= SHORT && this.quiet >= 5) || seconds >= LONG) this.cut();
   }
 
   /** Ends the current piece now and hands it over. */
   cut() {
     if (this.blocks.length < 3) return;
-    const [blocks, loud] = [this.blocks, this.loud];
-    this.blocks = []; this.loud = false; this.quiet = 0;
-    this.on.piece(wav(blocks), loud);
+    const [blocks, loud, voice] = [this.blocks, this.loud, this.voice >= VOICE];
+    this.blocks = []; this.loud = false; this.quiet = 0; this.spoken = 0; this.voice = 0;
+    this.on.piece(wav(blocks), loud, voice);
   }
 
   stop() {

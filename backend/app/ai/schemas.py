@@ -112,7 +112,7 @@ class CommandOutput(Strict):
                      "show_suggestions", "hide_suggestions", "suggest_questions", "ask_patient", "stop_asking", "start_recording", "stop_recording",
                      "summarise", "patient_summary", "review_case", "analyse_reports", "check_medicines", "find_medicines", "write:complaint", "write:history",
                      "write:examination", "write:assessment", "write:plan", "write:investigations_ordered", "write:follow_up_note", "save_values",
-                     "save_medicines", "prescribe", "prepare_note", "finish", "follow_up", "reminder", "reminder:email", "reminder:whatsapp", "reminder:sms", "whats_left", "reopen", "print", "add_report", "photo", "phone_camera", "mute", "unmute", "help", "off", "none"]
+                     "save_medicines", "prescribe", "prepare_note", "finish", "follow_up", "reminder", "reminder:email", "reminder:whatsapp", "reminder:sms", "whats_left", "reopen", "print", "add_report", "photo", "phone_camera", "mute", "unmute", "close", "help", "off", "none"]
 
 
 class SpokenMedicine(Strict):

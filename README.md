@@ -94,11 +94,11 @@ The window prints one link for each name. Send each person their own link privat
 
 ### Drishti, the voice assistant
 
-**Start consultation** asks at once whether the patient agreed. After that tick, choose **Record, with Drishti**, or **Only Drishti, do not record**. The screen says "Drishti is on, and ready for your service". Say "Drishti" first, then what you need. Saying only "Drishti" and waiting for "Yes, doctor?" also works.
+**Start consultation** asks at once whether the patient agreed. After that tick, choose **Record, with Drishti**, or **Only Drishti, do not record**. The screen says "Drishti is on, and ready for your service". Say "Drishti" first, then what you need. You can pause after the name. The screen then says "I am listening". What you open stays open until you close it, say "Drishti, close this", or ask for something else.
 
 | To | Say "Drishti", then for example |
 | --- | --- |
-| Move around | open history, examination, assessment, reports, medicines, plan or sign off; next; go back |
+| Move around | examination; move to reports; open medicines; page 3; next page; previous page; close this |
 | Photograph a report | take a photo of the report; take the photo; use my phone |
 | Look and analyse | show medical history; present your analysis; analyse the reports; show suggestions; hide suggestions; check the medicines |
 | Talk with the patient | suggest questions; ask the patient; stop asking; start recording; stop recording; summarise the conversation |
