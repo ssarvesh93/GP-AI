@@ -84,7 +84,7 @@ The window prints one link for each name. Send each person their own link privat
 1. Open a patient, start a consultation, and choose **Turn on the microphone**. Confirm that the patient agreed, then start.
 2. Talk as usual. Every few seconds the sound is saved in the patient's record and turned into English text, from English, Hindi, Marathi, Konkani and most other Indian languages.
 3. Choose **Show suggestions** when you want to read what the AI suggests. It stays hidden until then.
-4. Choose **Let the AI ask** and the app speaks that question to the patient in their language. The patient can speak or type the answer, and you confirm it.
+4. Choose **Let the AI ask** and the app speaks that question to the patient in their language. With the microphone on, GP-AI registers the reply when the patient stops talking and goes on by itself. A small window shows you what is happening, and your page stays usable. The patient does not need to see the screen. If a reply is missing or unclear, GP-AI asks again, and pauses after three tries. Press **Pause** before you speak yourself. You review the replies afterwards.
    Or choose **Let the AI ask until it has enough**. You allow the topics once, and the app then asks one question after another until those topics are complete. You review all answers afterwards.
    The questions are spoken in the patient's language, which GP-AI finds by itself while the microphone is on. The screen shows every question and reply in English. To hear the voices, open **Account**.
    Say the medicines aloud, for example "take paracetamol 500 mg, one tablet, three times a day, for five days". They appear under **Medicines**, where the doctor checks and adds them.

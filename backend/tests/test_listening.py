@@ -142,6 +142,10 @@ def test_suggestions_hide_identity_and_the_doctor_decides_what_is_asked(doc, vis
     assert said["text"].startswith("क्या") and base64.b64decode(said["audio"]) == b"RIFFvoice"
     assert heard.sent[-1][1]["json"]["language_code"] == "hi-IN"
     doc("POST", f"/encounters/{e}/questions/{q}/speech", {"language": "ur-IN"}, status=422)
+    before = len(heard.sent)
+    again = [doc("POST", f"/encounters/{e}/phrases/speech", {"key": "silent", "language": "hi-IN"}) for _ in range(2)]
+    assert again[0] == again[1] and again[0]["audio"] and len(heard.sent) == before + 2  # translated and spoken once
+    doc("POST", f"/encounters/{e}/phrases/speech", {"key": "anything", "language": "hi-IN"}, status=422)
 
 
 CONVERSATION = {"summary": "Three days of fever.", "symptoms": ["Fever, 3 days"], "denied": ["Chest pain"], "background": [], "advice": ["Drink fluids"], "unclear": []}

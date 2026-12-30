@@ -17,7 +17,7 @@ from ..crypto import sha256
 from ..db import utcnow
 from ..models import (AIInteraction, ConversationSummary, Encounter, HistoryQuestion, Observation, Patient, PatientSummary, PrivacyRecord, Recording,
                       RecordingPart)
-from ..schemas import VITALS, AskIn, LineIn, Reason, RecordingStart, SpeechIn, SummaryEdit, SummaryRequest
+from ..schemas import VITALS, AskIn, LineIn, PhraseIn, Reason, RecordingStart, SpeechIn, SummaryEdit, SummaryRequest
 from ..security import Current, doctor, get_db, get_or_404
 from ..services import HEARD, heard_waiting, offer_heard, open_encounter, patient_age, rows, workspace
 
@@ -275,7 +275,7 @@ def _missed_values(db: Session, enc: Encounter, measurements: list[dict], heard:
 
 @router.post("/encounters/{encounter_id}/listening/ask")
 def ask(encounter_id: str, body: AskIn, cur: Current = Depends(doctor), db: Session = Depends(get_db)):
-    """The doctor allows chosen questions. With `ask_patient`, the patient screen opens and GP-AI asks them."""
+    """The doctor allows chosen questions. With `ask_patient`, a small window opens and GP-AI asks them."""
     enc = open_encounter(db, encounter_id)
     ai = get_or_404(db, AIInteraction, body.interaction_id, "Suggestion")
     if ai.encounter_id != enc.id or ai.task != "listen" or ai.status != "ok":
@@ -320,6 +320,27 @@ def say(encounter_id: str, question_id: str, body: SpeechIn, cur: Current = Depe
     except speech.SpeechError as e:
         raise HTTPException(502, str(e)) from None
     return {"text": text, "audio": sound}
+
+
+# The patient does not see the screen, so these are spoken in the patient's language as well.
+PHRASES = {"silent": "Sorry, I could not hear you.", "unclear": "Sorry, I did not understand you. Please say it again.",
+           "thanks": "Thank you. The doctor will go on now.", "alert": "Thank you. The doctor will talk with you now."}
+_phrases: dict[tuple[str, str], dict] = {}
+
+
+@router.post("/encounters/{encounter_id}/phrases/speech")
+def say_phrase(encounter_id: str, body: PhraseIn, cur: Current = Depends(doctor), db: Session = Depends(get_db)):
+    """One of a few fixed sentences between the questions. They hold nothing about the patient, so the sound is kept and used again."""
+    get_or_404(db, Encounter, encounter_id, "Consultation")
+    if body.key not in PHRASES or body.language not in speech.LANGUAGES:
+        raise HTTPException(422, "This cannot be spoken.")
+    if (at := (body.key, body.language)) not in _phrases:
+        try:
+            text = speech.translate(PHRASES[body.key], body.language)
+            _phrases[at] = {"text": text, "audio": base64.b64encode(speech.speak(text, body.language)).decode()}
+        except speech.SpeechError as e:
+            raise HTTPException(502, str(e)) from None
+    return _phrases[at]
 
 
 # --- Summary of the conversation --------------------------------------------------------------

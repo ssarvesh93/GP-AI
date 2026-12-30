@@ -12,6 +12,8 @@ type Piece = { rid: string; seq: number; file: File; at: number };
 export interface Command { name: string; arg: string; text: string; said: string }
 const TOO_LATE = 30_000; // a command that arrives later than this is not carried out
 type Mic = "off" | "starting" | "on" | "saving";
+const ENDED = 20, WORD = 3; // tenths of a second: this much silence ends a reply, and this much voice is more than a click or a cough
+const LONGEST = 90_000;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const heardCount = (l: Listening | null) => l?.recordings.reduce((n, r) => n + r.parts.filter((p) => p.status === "done").length, 0) ?? 0;
@@ -280,6 +282,35 @@ export function useListening(id: string, w: WorkspaceApi) {
     return { text: parts.map((p) => p.text).filter(Boolean).join(" "), language };
   }, []);
 
-  return { data, mic, level, seconds, unsent, error, thinking, suggestError, summarising, start, stop, suggest, summarise, transcribe, call, beginAnswer, endAnswer, findMedicines, looking, medicineError, awake, wake, attend, startDrishti, sleep, hush, heed, lost, hearError, stuck };
+  /**
+   * Waits until the patient has spoken and has then stopped. Someone who only paused and goes on is not cut off: their words are added.
+   * Gives null when the caller no longer needs it, and `why` when there was nothing that could be registered.
+   */
+  const awaitReply = useCallback(async (from: number, o: { silence: number; still: () => boolean; enough: { current: boolean }; onPhase: (p: "listening" | "writing" | "heard", text: string) => void }) => {
+    const r = recorder.current, begun = Date.now();
+    if (!r) return null;
+    r.voiced = 0; r.silent = 0;
+    for (let start = 0; ;) {
+      while (!(r.voiced >= WORD && r.silent >= ENDED) && !o.enough.current && !(start && Date.now() - start > LONGEST)) {
+        if (!o.still()) return null;
+        if (r.voiced >= WORD) start ||= Date.now(); else if (Date.now() - begun > o.silence) return { text: "", language: "", why: "silent" };
+        await wait(100);
+      }
+      if (!o.still()) return null;
+      r.voiced = 0;
+      o.onPhase("writing", "");
+      const heard = await endAnswer(from), { text } = heard;
+      if (!o.still()) return null;
+      const late = o.enough.current || Date.now() - start > LONGEST;
+      if (r.voiced >= WORD && !late) { o.onPhase("listening", text); continue; } // went on talking meanwhile
+      if (!text) return { ...heard, why: "unclear" };
+      o.onPhase("heard", text);
+      for (let i = 0; i < 12 && r.voiced < WORD; i++) { await wait(100); if (!o.still()) return null; }
+      if (r.voiced < WORD || late) return { ...heard, why: "" };
+      o.onPhase("listening", text);
+    }
+  }, [endAnswer]);
+
+  return { awaitReply, data, mic, level, seconds, unsent, error, thinking, suggestError, summarising, start, stop, suggest, summarise, transcribe, call, beginAnswer, endAnswer, findMedicines, looking, medicineError, awake, wake, attend, startDrishti, sleep, hush, heed, lost, hearError, stuck };
 }
 export type ListeningApi = ReturnType<typeof useListening>;

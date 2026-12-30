@@ -15,7 +15,7 @@ export function AskUntilComplete({ w, ws, small }: Props) {
   const { busy, go } = useAction();
   const [open, setOpen] = useState(false);
   const [off, setOff] = useState<string[]>([]);
-  if (!me.features.continuous_questions) return null;
+  if (!me.features.continuous_questions || ws.encounter.question_mode) return null;
   const chosen = ws.interview_topics.filter((t) => !off.includes(t.key));
   const noAi = me.ai_provider === "builtin" || creditOut === "all" || creditOut === "text";
   const start = () => go("start", () => w.act("/interview", { body: { topics: chosen.map((t) => t.key) } })).then((ok) => { if (ok) setOpen(false); });
@@ -23,13 +23,13 @@ export function AskUntilComplete({ w, ws, small }: Props) {
     <Button small={small} icon={<MessagesSquare size={small ? 16 : 17} aria-hidden />} onClick={() => setOpen(true)}>{ws.interview && ws.interview.state !== "complete" ? "Let the AI continue asking" : "Let the AI ask until it has enough"}</Button>
     {open && <Dialog title="Let the AI ask the patient" onClose={() => setOpen(false)}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); start(); }}>
-        <p>GP-AI asks the patient one question at a time on this screen. It chooses each question from the answers so far, and stops when these topics are complete. You will not see each question before it is asked.</p>
+        <p>GP-AI asks the patient one question at a time by voice, and registers each reply when the patient stops talking. You see everything in a small window and can go on using this page. It chooses each question from the answers so far, and stops when these topics are complete. You do not approve each question before it is asked.</p>
         <fieldset className="stack tight" style={{ border: 0, padding: 0, margin: 0 }}><legend className="label">It may ask about</legend>
           <div className="grid2">{ws.interview_topics.map((t) => <Checkbox key={t.key} checked={!off.includes(t.key)} onChange={(v) => setOff(v ? off.filter((k) => k !== t.key) : [...off, t.key])}>{t.label}</Checkbox>)}</div></fieldset>
-        <p className="small">What is already recorded is not asked again. A critical safety alert ends the questions at once. You or the patient can stop at any time, and every answer waits for your review.</p>
+        <p className="small">What is already recorded is not asked again. A critical safety alert ends the questions at once. You can pause or stop at any time, correct a reply at once, and every reply waits for your review.</p>
         {noAi && <Notice tone="amber">{me.ai_provider === "builtin" ? "No AI service is connected" : "The AI credit is used up"}, so GP-AI will use a prepared list of questions instead of following the answers.</Notice>}
         <DeviceVoiceNotice />
-        <p className="small">The questions are spoken in the patient’s language, as heard in the conversation. Keep the microphone on, so that GP-AI notices when the patient changes language.</p>
+        <p className="small">The questions are spoken in the patient’s language, as heard in the conversation. Keep the microphone on, because replies are heard through it.</p>
         <div className="row"><Button type="submit" kind="primary" busy={!!busy} disabled={!chosen.length}>Start asking</Button><Button kind="quiet" onClick={() => setOpen(false)}>Cancel</Button></div>
       </form>
     </Dialog>}

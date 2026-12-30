@@ -389,6 +389,10 @@ class SpeechIn(Body):
     language: LanguageCode = "en-IN"
 
 
+class PhraseIn(SpeechIn):
+    key: Annotated[str, StringConstraints(max_length=20)]
+
+
 class SummaryEdit(Body):
     content: dict[str, Long]
     approve: bool = False

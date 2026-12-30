@@ -143,7 +143,7 @@ export function Drishti({ w, ws, listen, step, go, steps }: Props) {
         case "stop_asking":
           if (!n.ws.encounter.question_mode) return tell("No questions are being asked now.");
           { const next = await w.act("/question-mode", { body: { on: false } }); now.current.ws = next; }
-          visit("history"); return tell("I stopped the questions. The answers are on your screen.");
+          return tell("I stopped the questions.", "The replies are on the History page. Please review them.");
         case "start_recording":
           if (listen.mic === "on") return tell("The recording is already on.");
           ask("microphone"); return tell("Please confirm that the patient agreed.");

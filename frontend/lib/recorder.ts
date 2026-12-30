@@ -21,6 +21,8 @@ export class Recorder {
   private quiet = 0; private floor = 0.02; private loud = false; private running = false;
   /** Ends a piece soon after someone stops speaking, so that a command is not kept waiting. */
   brisk = false;
+  /** Tenths of a second with a voice, and without one since the last voice. For noticing when a reply has ended. */
+  voiced = 0; silent = 0;
   /** Records silence, while this device itself is speaking. */
   muted = false;
   private constructor(private stream: MediaStream, private ctx: AudioContext, private on: { piece: (file: File, loud: boolean) => void; level: (level: number, seconds: number) => void; lost: (why: string) => void }) {}
@@ -66,6 +68,7 @@ export class Recorder {
     const still = level < Math.max(0.008, this.floor * 2);
     this.quiet = still ? this.quiet + 1 : 0;
     this.loud ||= !still;
+    if (still) { if (++this.silent > 10 && this.voiced < 3) this.voiced = 0; } else { this.voiced++; this.silent = 0; }
     this.blocks.push(block);
     this.on.level(level, BLOCK / RATE);
     const seconds = (this.blocks.length * BLOCK) / RATE;

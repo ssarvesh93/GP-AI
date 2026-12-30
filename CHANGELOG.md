@@ -1,5 +1,13 @@
 # What changed
 
+## 1.8.0
+
+- **Hands-free questions.** After each question GP-AI listens by itself. When the patient stops talking, the reply is registered and the next question follows. No button and no yes or no is needed. A patient who only pauses is not cut off.
+- The questions are in a small window for the doctor. The page stays where it was and can be used meanwhile. The window closes by itself at the end.
+- The patient does not need the screen. If nothing was heard or the reply was not clear, GP-AI says so in the patient's language and asks again. After three tries it pauses. Silence is never saved as an answer. A patient can also ask to hear the question again.
+- The doctor can pause, ask again, type a reply, or correct any earlier reply while GP-AI goes on. Replies from the patient still wait for the doctor's review.
+- "Drishti, stop asking" no longer changes the page.
+
 ## 1.7.0
 
 - **Photograph a paper report** on a laptop, tablet or phone. Reports has three buttons: Add a file, Take a photo, and Use my phone. Up to six pages become one report.

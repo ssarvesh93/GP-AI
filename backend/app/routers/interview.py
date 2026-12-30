@@ -27,7 +27,7 @@ def _done(db: Session, enc: Encounter) -> dict:
 
 @router.post("/encounters/{encounter_id}/interview")
 def start(encounter_id: str, body: InterviewIn, cur: Current = Depends(doctor), db: Session = Depends(get_db)):
-    """The doctor allows questions on these topics, once. It opens the patient screen."""
+    """The doctor allows questions on these topics, once. It opens the small window for the questions."""
     if not feature_on("continuous_questions"):
         raise HTTPException(409, "Asking without a break is switched off for now. You can still choose questions one by one.")
     enc = open_encounter(db, encounter_id)
